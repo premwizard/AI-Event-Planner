@@ -107,15 +107,15 @@ async def test_size_filter_agrees_with_the_pricing_rule(planner_client, session,
     assert sorted(past.guest_count for past in found) == expected
 
 
-async def test_only_the_50_latest_events_count(planner_client, session, event):
+async def test_only_the_200_latest_events_count(planner_client, session, event):
     # Added newest first, so the order of adding cannot pass for the order of dates.
-    for age in range(52):
+    for age in range(202):
         day = date(2026, 12, 31) - timedelta(days=age)
         await add_past_event(session, event.id, name=str(age), event_date=day)
     body = await read_price(planner_client, event.id)
-    assert [past["name"] for past in body["similar_events"]] == [str(age) for age in range(50)]
+    assert [past["name"] for past in body["similar_events"]] == [str(age) for age in range(200)]
     evidence = body["lines"][0]["evidence"]
-    assert [past["name"] for past in evidence] == [str(age) for age in reversed(range(50))]
+    assert [past["name"] for past in evidence] == [str(age) for age in reversed(range(200))]
 
 
 async def test_yearly_increase_uses_the_event_dates(planner_client, session, event):

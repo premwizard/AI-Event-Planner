@@ -55,6 +55,7 @@ export function PriceTotals(props: PriceTotalsProps) {
         // A flat fee is the planner's own number. A percentage is only as firm as the cost.
         certainty={choices.kind === "flat_fee" ? "ink" : certainty}
       >
+        {readCharge(choices) === null && <p>Not in the client price yet</p>}
         <p>
           {choices.kind === "markup"
             ? "Not shown to the client"
@@ -101,7 +102,7 @@ function TotalRow({ label, amount, certainty, children }: TotalRowProps) {
       <p className="pr-[13px] text-right">
         {amount !== null && <Figure value={amount} certainty={certainty} size="sum" />}
       </p>
-      <div className="text-pencil max-aside:col-span-full">{children}</div>
+      <div className="text-pencil max-aside:col-span-full max-aside:mt-1">{children}</div>
     </div>
   );
 }

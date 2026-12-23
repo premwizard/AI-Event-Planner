@@ -30,13 +30,13 @@ export function ClientPrice({ price, total, certainty, updating, children }: Cli
         "max-aside:grid-cols-[auto_minmax(0,1fr)] max-aside:px-gutter max-aside:py-3"
       }
     >
-      <div>
+      <div className="relative">
         <h2 className="leading-none">Client price</h2>
         {/* Fades in late, so quick replies show nothing at all. */}
         <p
           aria-hidden="true"
           className={classNames(
-            "text-small text-pencil transition-opacity duration-(--settle)",
+            "absolute top-full pt-1 text-small text-pencil transition-opacity duration-(--settle)",
             updating ? "opacity-100 delay-300" : "opacity-0",
           )}
         >

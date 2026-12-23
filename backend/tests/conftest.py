@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import jwt
@@ -79,6 +79,12 @@ def make_settings(database_url: str) -> Settings:
         auth_issuer="http://auth.test/auth/v1",
         auth_jwks_url="http://auth.test/auth/v1/jwks",
     )
+
+
+@pytest.fixture(autouse=True)
+def day_of_the_event(monkeypatch):
+    """Finishing an event looks at the date. This is the day of the one event_data makes."""
+    monkeypatch.setattr("app.services.events.utc_today", lambda: date(2027, 3, 20))
 
 
 @pytest.fixture

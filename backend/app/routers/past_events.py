@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import APIRouter, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
@@ -64,8 +66,19 @@ async def read_list(
 
 @router.post("", status_code=201, response_model=PastEventOut)
 async def create(data: PastEventIn, workspace: CurrentWorkspace, session: Session):
-    [event] = await past_events.save_past_events(session, workspace, [data])
-    return event
+    return await past_events.create_past_event(session, workspace, data)
+
+
+@router.put("/{event_id}", response_model=PastEventOut)
+async def replace(
+    event_id: uuid.UUID, data: PastEventIn, workspace: CurrentWorkspace, session: Session
+):
+    return await past_events.replace_past_event(session, workspace.id, event_id, data)
+
+
+@router.delete("/{event_id}", status_code=204)
+async def delete(event_id: uuid.UUID, workspace: CurrentWorkspace, session: Session):
+    await past_events.delete_past_event(session, workspace.id, event_id)
 
 
 @router.post("/import", status_code=201, response_model=ImportResult)
@@ -81,6 +94,6 @@ async def import_file(
     # Finding the workspace opened a transaction; do not hold a connection while parsing.
     await session.commit()
     # Parsing is CPU work, so it runs in a thread and other requests keep being served.
-    items = await run_in_threadpool(parse_past_events, data)
-    events = await past_events.save_past_events(session, workspace, items)
-    return {"imported": len(events), "events": events}
+    rows = await run_in_threadpool(parse_past_events, data)
+    events, skipped = await past_events.import_past_events(session, workspace, rows)
+    return {"imported": len(events), "skipped": skipped, "events": events}

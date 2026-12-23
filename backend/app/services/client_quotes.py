@@ -56,7 +56,10 @@ def _snapshot(workspace: Workspace, event: Event, result: PriceResult) -> dict:
 
 
 async def save_client_quote(
-    session: AsyncSession, workspace: Workspace, event_id: uuid.UUID
+    session: AsyncSession,
+    workspace: Workspace,
+    event_id: uuid.UUID,
+    expected_total: Decimal | None = None,
 ) -> ClientQuote:
     # The lock makes a second save wait, so it counts this version before choosing its own.
     event = await get_event(session, workspace.id, event_id, lock=True)
@@ -65,6 +68,10 @@ async def save_client_quote(
     check_active(event.stage)
     result = await build_price(session, workspace, event)
     _check_can_be_saved(result)
+    if expected_total is not None and result.total != expected_total:
+        # The client would be offered an amount that the planner has not seen.
+        message = "The price has changed. Check it again before saving the quote"
+        raise AppError(409, "price_changed", message)
 
     latest = await session.scalar(
         select(func.max(ClientQuote.version)).where(

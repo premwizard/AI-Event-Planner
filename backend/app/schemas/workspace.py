@@ -8,17 +8,15 @@ import uuid
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
 from app.models.enums import ChargeKind
-from app.schemas.fields import ChargeValue, Rate, TwoPlaces
+from app.schemas.fields import ChargeValue, Rate, TwoPlaces, readable_name
 
-# Control characters are refused; Postgres cannot store the zero byte at all.
 BusinessName = Annotated[
     str,
-    StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]*$"
-    ),
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+    AfterValidator(readable_name),
 ]
 Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 

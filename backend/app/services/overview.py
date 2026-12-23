@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import Row, select, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,10 +38,12 @@ async def list_overview(
 
 async def _open_tasks(
     session: AsyncSession, workspace_id: uuid.UUID, event_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, list[EventTask]]:
+) -> dict[uuid.UUID, list[Row]]:
     """Unfinished tasks by event: earliest due first, then undated ones in checklist order."""
     query = (
-        select(EventTask)
+        select(
+            EventTask.id, EventTask.event_id, EventTask.stage, EventTask.title, EventTask.due_date
+        )
         .where(
             EventTask.workspace_id == workspace_id,
             EventTask.event_id.in_(event_ids),
@@ -50,7 +52,7 @@ async def _open_tasks(
         .order_by(EventTask.due_date.nulls_last(), EventTask.created_at, EventTask.id)
     )
     by_event = defaultdict(list)
-    for task in await session.scalars(query):
+    for task in await session.execute(query):
         by_event[task.event_id].append(task)
     return by_event
 
@@ -68,7 +70,7 @@ async def _latest_quote_totals(
     return {event_id: total for event_id, total in await session.execute(query)}
 
 
-def _next_task(event: Event, tasks: list[EventTask]) -> EventTask | None:
+def _next_task(event: Event, tasks: list[Row]) -> Row | None:
     """The earliest due task, or else the first one of the stage the event is in."""
     for task in tasks:
         if task.due_date is not None or task.stage == event.stage:
@@ -76,9 +78,7 @@ def _next_task(event: Event, tasks: list[EventTask]) -> EventTask | None:
     return None
 
 
-def _item(
-    event: Event, tasks: list[EventTask], quote_total: Decimal | None, today: date
-) -> OverviewItem:
+def _item(event: Event, tasks: list[Row], quote_total: Decimal | None, today: date) -> OverviewItem:
     due_dates = [task.due_date for task in tasks if task.due_date is not None]
     task = _next_task(event, tasks)
     return OverviewItem(

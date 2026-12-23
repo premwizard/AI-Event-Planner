@@ -133,13 +133,13 @@ function Source({ line }: { line: Price["lines"][number] }) {
   if (!line.low_confidence) return `Middle of ${pastEventCount(line.match_count)}`;
   return (
     <>
-      <span className="mark ml-0">Low confidence</span>, {pastEventCount(line.match_count)}
+      <span className="mark mx-0!">Low confidence</span> {pastEventCount(line.match_count)}
     </>
   );
 }
 
 function NoPrice() {
-  return <span className="mark mr-0 font-bold whitespace-nowrap">No price yet</span>;
+  return <span className="mark mx-0! font-bold whitespace-nowrap">No price yet</span>;
 }
 
 /** Dots under a figure this large need more room than Figure gives a body-sized one. */

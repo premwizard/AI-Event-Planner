@@ -28,9 +28,9 @@ export function TaskLine({ eventId, eventDate, tasks, today }: TaskLineProps) {
   const [deleted, setDeleted] = useState<Task | null>(null);
   const [added, setAdded] = useState("");
 
-  const all = sortTasks(deleted ? [...tasks, deleted] : tasks);
+  const all = sortTasks(deleted ? [...tasks, deleted] : tasks, doneAtStart);
   const { shown, done, later } = foldTasks(all, { today, doneAtStart, showDone, showLater });
-  const { before, after } = runUp(shown, eventDate, today);
+  const { before, after } = runUp(shown, eventDate, today, doneAtStart);
   const eventPassed = today !== null && eventDate < today;
 
   /** A new or changed task must be seen, even if its place is in the folded part. */

@@ -22,7 +22,7 @@ export function EvidenceTable({ id, line, past }: EvidenceTableProps) {
   const cell = "border-t border-rule py-2 pr-4 font-medium";
   const head = "pr-4 pb-0.5 text-small font-medium text-pencil";
   return (
-    <div id={id} className="col-span-full pb-4 aside:pl-[194px] max-aside:pt-2">
+    <div id={id} className="col-span-full pt-2 pb-4 aside:pl-[194px]">
       <table className="w-full max-w-[640px] border-collapse text-left">
         <thead>
           <tr>

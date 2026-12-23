@@ -1,10 +1,12 @@
 """The events screen: active events by date, and what each one needs next."""
 
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import update
 
+from app.models.event import EventTask
 from tests.factories import completion_data, count_queries, create_event
 
 TODAY = date(2026, 12, 24)
@@ -127,6 +129,31 @@ async def test_a_dated_task_of_any_stage_comes_first(planner_client, event):
     await add_task(planner_client, event.id, "Sooner", 8, stage="planning")
     [item] = await read(planner_client)
     assert item["next_task"]["title"] == "Sooner"
+
+
+@pytest.mark.parametrize("first", ["Call", "Pay"])
+async def test_the_older_of_two_tasks_due_on_the_same_day_is_next(
+    planner_client, session, event, first
+):
+    for title in ("Call", "Pay"):
+        task = await add_task(planner_client, event.id, title, 3)
+        # Creation time decides, whichever row was stored first.
+        created = datetime(2026, 1, 1 if title == first else 2, tzinfo=UTC)
+        mine = update(EventTask).where(EventTask.id == uuid.UUID(task["id"]))
+        await session.execute(mine.values(created_at=created))
+    await session.commit()
+    [item] = await read(planner_client)
+    assert item["next_task"]["title"] == first
+
+
+async def test_only_the_needed_task_columns_are_read(planner_client, event):
+    with count_queries() as statements:
+        await read(planner_client)
+    [query] = [text for text in statements if "FROM event_tasks" in text]
+    columns = query.split("FROM")[0]
+    assert "event_tasks.due_date" in columns
+    for unused in ("workspace_id", "done", "created_at"):
+        assert f"event_tasks.{unused}" not in columns
 
 
 async def test_event_without_a_quote(planner_client, event):

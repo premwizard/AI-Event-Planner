@@ -15,7 +15,8 @@ interface Change {
 /** "Not needed" and its undo. Both are saved at once, as the event itself changes. */
 export function useNeededCategories(eventId: string, draft: PriceDraft) {
   const client = useQueryClient();
-  // What was removed here, with the typed amount the API deleted along with it.
+  // What was removed here, with the typed amount the API deleted along with it. An entry stays
+  // after its undo: the screen looks here only for categories the price no longer has.
   const [removed, setRemoved] = useState<Partial<Record<Category, string | null>>>({});
 
   async function remove(category: Category) {
@@ -24,9 +25,11 @@ export function useNeededCategories(eventId: string, draft: PriceDraft) {
     const rest = event.needed_categories.filter((one) => one !== category);
     if (rest.length === 0) return;
     await pricingApi.setNeeded(eventId, rest);
-    await showSaved(await pricingApi.price(eventId), before);
+    const price = await pricingApi.price(eventId);
     const amount = savedChoices(before, (value) => value).amounts[category] ?? null;
+    // Before the price without this line, so its place on the screen never closes up.
     setRemoved((others) => ({ ...others, [category]: amount }));
+    await showSaved(price, before);
   }
 
   async function restore(category: Category) {
@@ -43,7 +46,6 @@ export function useNeededCategories(eventId: string, draft: PriceDraft) {
     } else {
       await showSaved(await pricingApi.price(eventId), before);
     }
-    setRemoved((others) => ({ ...others, [category]: undefined }));
   }
 
   /** Our own change must not look like someone else's, so the draft moves along with it. */
@@ -76,7 +78,7 @@ export function useNeededCategories(eventId: string, draft: PriceDraft) {
   return {
     removed: CATEGORIES.filter((category) => removed[category] !== undefined),
     setNeeded: (category: Category, needed: boolean) => mutation.mutate({ category, needed }),
-    busy: mutation.isPending ? mutation.variables.category : null,
+    busy: mutation.isPending ? mutation.variables : null,
     failed: mutation.isError ? mutation.variables.category : null,
     error: mutation.error,
   };

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from app.core.errors import AppError
 from app.models.enums import Category
 from app.schemas.fields import GUEST_LIMIT, NAME_LIMIT
-from app.schemas.past_event import PastEventIn
+from app.schemas.past_event import PastEventRow
 
 MAX_BYTES = 1024 * 1024
 MAX_ROWS = 1000
@@ -45,10 +45,10 @@ MESSAGES = {
 }
 
 
-def parse_past_events(data: bytes) -> list[PastEventIn]:
+def parse_past_events(data: bytes) -> list[PastEventRow]:
     """Return every event in the file. A single bad row rejects the whole file."""
     header, rows = _read_table(data)
-    events: list[PastEventIn] = []
+    events: list[PastEventRow] = []
     errors: list[dict] = []
     for number, cells in rows:
         problem = _layout_problem(header, cells)
@@ -58,7 +58,7 @@ def parse_past_events(data: bytes) -> list[PastEventIn]:
         # Short rows simply have blank cells at the end.
         values = dict(zip(header, cells, strict=False))
         try:
-            events.append(_to_event(values))
+            events.append(_to_event(number, values))
         except ValidationError as invalid:
             errors.extend(_row_problems(number, invalid))
         if len(errors) > MAX_ERRORS:
@@ -154,11 +154,12 @@ def _check_header(header: list[str]) -> None:
         raise _rejected(errors)
 
 
-def _to_event(values: dict[str, str]) -> PastEventIn:
+def _to_event(number: int, values: dict[str, str]) -> PastEventRow:
     guests = values.get("guest_count", "")
     charged = values.get("charged", "")
-    return PastEventIn.model_validate(
+    return PastEventRow.model_validate(
         {
+            "row": number,
             "name": values.get("name", ""),
             "event_type": values.get("event_type", "").lower(),
             "event_date": values.get("event_date", ""),

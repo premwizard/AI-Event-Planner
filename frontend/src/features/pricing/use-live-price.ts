@@ -1,5 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { eventKeys } from "@/features/events/event-queries";
+import { hasCode } from "@/lib/api-error";
 import { toUpdate, type Choices } from "./price-draft";
 import { priceKeys, pricingApi, type PriceOut, type PriceUpdate } from "./pricing-queries";
 import { useDebounced } from "./use-debounced";
@@ -33,6 +35,14 @@ export function useLivePrice({ eventId, saved, choices, dirty }: LivePriceOption
     refetchOnWindowFocus: false,
   });
 
+  // Closed in another tab. Loading the event again makes the whole screen read-only.
+  const client = useQueryClient();
+  const { error } = preview;
+  useEffect(() => {
+    if (!hasCode(error, "event_closed")) return;
+    void client.invalidateQueries({ queryKey: eventKeys.one(eventId), exact: true });
+  }, [client, error, eventId]);
+
   // The last total stays on screen while the next one is on its way.
   if (dirty && preview.data && preview.data !== last) setLast(preview.data);
   if (!dirty && last) setLast(null);
@@ -42,7 +52,7 @@ export function useLivePrice({ eventId, saved, choices, dirty }: LivePriceOption
   return {
     price: preview.data ?? last ?? saved,
     updating: waiting,
-    error: waiting ? null : preview.error,
+    error: waiting || hasCode(error, "event_closed") ? null : error,
     retry: preview.refetch,
   };
 }

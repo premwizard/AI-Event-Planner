@@ -1,9 +1,6 @@
 from fastapi import APIRouter
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from app.core.errors import AppError
 from app.routers.dependencies import Session
 
 router = APIRouter(tags=["health"])
@@ -17,11 +14,6 @@ async def health() -> dict[str, str]:
 
 @router.get("/ready")
 async def ready(session: Session) -> dict[str, str]:
-    try:
-        await session.execute(text("SELECT 1"))
-    except PoolTimeoutError:
-        # A full pool is not a database outage; the shared handler reports it as busy.
-        raise
-    except (SQLAlchemyError, OSError) as error:
-        raise AppError(503, "database_unavailable", "The database is not reachable") from error
+    # The shared error handlers turn a failure into the 503 that says why.
+    await session.execute(text("SELECT 1"))
     return {"status": "ok"}

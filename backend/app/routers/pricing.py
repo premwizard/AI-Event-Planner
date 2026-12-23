@@ -7,6 +7,7 @@ from app.routers.dependencies import CurrentWorkspace, Limit, Session
 from app.schemas.pricing import (
     ClientQuoteOut,
     ClientQuotePrint,
+    ClientQuoteRequest,
     ClientQuoteSummary,
     PriceOut,
     PriceUpdate,
@@ -39,8 +40,14 @@ async def preview_price(
 
 
 @router.post("/events/{event_id}/client-quotes", status_code=201, response_model=ClientQuoteOut)
-async def save_quote(event_id: uuid.UUID, workspace: CurrentWorkspace, session: Session):
-    return await client_quotes.save_client_quote(session, workspace, event_id)
+async def save_quote(
+    event_id: uuid.UUID,
+    workspace: CurrentWorkspace,
+    session: Session,
+    data: ClientQuoteRequest | None = None,
+):
+    expected_total = data and data.expected_total
+    return await client_quotes.save_client_quote(session, workspace, event_id, expected_total)
 
 
 @router.get("/events/{event_id}/client-quotes", response_model=Page[ClientQuoteSummary])

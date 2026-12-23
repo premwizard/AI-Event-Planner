@@ -10,6 +10,7 @@ function task(id: string, changes: Partial<Task> = {}): Task {
     created_at: "2026-12-01T00:00:00Z", ...changes,
   };
 }
+const none = new Set<string>();
 const words = (entries: ReturnType<typeof runUp>["before"]) =>
   entries.map((entry) => (entry.kind === "today" ? "TODAY" : entry.task.id));
 
@@ -22,7 +23,7 @@ describe("sortTasks", () => {
       task("menu", { stage: "planning" }),
       task("also-ask"),
       task("first", { due_date: "2026-12-28", stage: "planning" }),
-    ]);
+    ], none);
     expect(sorted.map((item) => item.id)).toEqual(["first", "second", "ask", "also-ask", "menu", "week"]);
   });
 });
@@ -42,18 +43,19 @@ describe("runUp", () => {
       [task("old", { due_date: "2026-12-22" }), task("now", { due_date: TODAY }), task("any")],
       EVENT,
       TODAY,
+      none,
     );
     expect(words(before)).toEqual(["old", "TODAY", "now", "any"]);
     expect(after).toEqual([]);
   });
 
   it("marks today last when every deadline has passed", () => {
-    const { before } = runUp([task("old", { due_date: "2026-12-22" })], EVENT, TODAY);
+    const { before } = runUp([task("old", { due_date: "2026-12-22" })], EVENT, TODAY, none);
     expect(words(before)).toEqual(["old", "TODAY"]);
   });
 
   it("puts work due after the event behind the event day", () => {
-    const { before, after } = runUp([task("invoice", { due_date: "2027-04-20" })], EVENT, TODAY);
+    const { before, after } = runUp([task("invoice", { due_date: "2027-04-20" })], EVENT, TODAY, none);
     expect(words(before)).toEqual(["TODAY"]);
     expect(words(after)).toEqual(["invoice"]);
   });
@@ -63,6 +65,7 @@ describe("runUp", () => {
       [task("done", { due_date: "2026-12-10" }), task("late", { due_date: "2026-12-22" }), task("any")],
       "2026-12-20",
       TODAY,
+      none,
     );
     expect(words(before)).toEqual(["done"]);
     expect(words(after)).toEqual(["late", "TODAY", "any"]);
@@ -73,13 +76,23 @@ describe("runUp", () => {
       [task("dated", { due_date: "2027-01-05" }), task("a"), task("b"), task("c", { stage: "quoted" })],
       EVENT,
       TODAY,
+      none,
     );
     const opening = before.filter((entry) => entry.kind === "task" && entry.opensStage);
     expect(words(opening)).toEqual(["a", "c"]);
   });
 
+  it("keeps finished undated work behind today, but not a task ticked just now", () => {
+    const tasks = [task("asked", { done: true }), task("ticked", { done: true }), task("open")];
+    const old = new Set(["asked"]);
+    const { before } = runUp(sortTasks(tasks, old), EVENT, TODAY, old);
+    expect(words(before)).toEqual(["asked", "TODAY", "ticked", "open"]);
+    // Work of the same stage lies on both sides, so both sides are named.
+    expect(before.map((entry) => entry.kind === "task" && entry.opensStage)).toEqual([true, false, true, false]);
+  });
+
   it("has no today on a closed event", () => {
-    const { before } = runUp([task("a", { due_date: "2026-12-22" }), task("b")], EVENT, null);
+    const { before } = runUp([task("a", { due_date: "2026-12-22" }), task("b")], EVENT, null, none);
     expect(words(before)).toEqual(["a", "b"]);
   });
 });

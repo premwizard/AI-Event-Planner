@@ -38,7 +38,7 @@ export function PriceScreen({ eventId }: { eventId: string }) {
   }
 
   return (
-    <div className="mx-auto max-w-[1344px] pt-6 max-aside:pb-56">
+    <div className="mx-auto max-w-[1344px] pt-6 max-aside:pb-32">
       <EventLine eventId={eventId} event={event.data} />
       <div className="relative mt-4">
         <h1>Price</h1>

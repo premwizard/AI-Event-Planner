@@ -26,6 +26,24 @@ async def test_business_name_is_trimmed(new_user_client):
     assert r.json()["business_name"] == "Asha"
 
 
+@pytest.mark.parametrize("name", ["Asha\nEvents", "Asha\u2028Events", "\u200b\u200d"])
+async def test_business_name_must_be_readable(new_user_client, name):
+    r = await new_user_client.post("/workspaces", json=NEW | {"business_name": name})
+    assert r.status_code == 422
+    [detail] = r.json()["error"]["details"]
+    assert detail == {
+        "field": "body.business_name",
+        "message": "This needs readable text, without line breaks or hidden characters.",
+    }
+
+
+async def test_business_name_in_any_script(new_user_client):
+    # The joiner in the middle is part of the spelling.
+    name = "\u0915\u094d\u200d\u0937 Events"
+    r = await new_user_client.post("/workspaces", json=NEW | {"business_name": name})
+    assert (r.status_code, r.json()["business_name"]) == (201, name)
+
+
 @pytest.mark.parametrize(
     "changes",
     [

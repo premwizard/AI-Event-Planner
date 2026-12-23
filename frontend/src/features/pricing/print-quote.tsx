@@ -69,9 +69,9 @@ export function PrintQuote({ quoteId, eventId }: PrintQuoteProps) {
   }
   return (
     <Desk back={back}>
-      <div className="mx-auto max-w-[210mm] px-gutter py-s7">
+      <main className="mx-auto max-w-[210mm] px-gutter py-s7">
         <LoadingLines label="Loading the quote" />
-      </div>
+      </main>
     </Desk>
   );
 }
@@ -79,11 +79,11 @@ export function PrintQuote({ quoteId, eventId }: PrintQuoteProps) {
 /** The surface the sheet lies on, with the controls that never reach paper. */
 function Desk({ back, action, children }: { back: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="min-h-dvh bg-wash print:min-h-0 print:bg-paper">
-      <div className="flex min-h-16 items-center justify-between px-gutter py-3 print:hidden">
+    <div className="flow-root min-h-dvh bg-wash print:min-h-0 print:bg-paper">
+      <header className="flex min-h-16 items-center justify-between px-gutter py-3 print:hidden">
         {back}
         {action}
-      </div>
+      </header>
       {children}
     </div>
   );

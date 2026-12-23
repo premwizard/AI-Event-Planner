@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 
 from sqlalchemy import delete, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +11,7 @@ from app.models.enums import Category, Stage
 from app.models.event import Event, EventCost
 from app.models.workspace import Workspace
 from app.schemas.event import EventCompletion, EventCreate, EventUpdate
+from app.schemas.fields import utc_today
 from app.services.default_tasks import add_default_tasks, count_unfinished
 from app.services.stages import check_active, check_move
 from app.services.workspaces import check_charge
@@ -119,6 +121,10 @@ async def complete_event(
     """Save the costs, the amount charged and the new stage together or not at all."""
     event = await get_event(session, workspace_id, event_id, lock=True)
     check_active(event.stage)
+    # One extra day, because a planner ahead of UTC may already be on tomorrow.
+    if event.event_date > utc_today() + timedelta(days=1):
+        message = "This event has not taken place yet. Complete it after its date"
+        raise AppError(409, "event_not_finished", message)
     missing = [category for category in event.needed_categories if category not in data.costs]
     if missing:
         details = [

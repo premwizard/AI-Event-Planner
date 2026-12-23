@@ -15,6 +15,8 @@ from app.core.signing_keys import SigningKeys
 # Public-key algorithms only. Allowing a shared-secret one would let anyone who has
 # read the public key sign their own tokens.
 ALGORITHMS = ["ES256", "RS256"]
+# How far this server's clock and the login service's may be apart, in seconds.
+CLOCK_DIFFERENCE = 10
 
 
 class LoginRequired(AppError):
@@ -43,6 +45,7 @@ async def verify_token(token: str, keys: SigningKeys, settings: Settings) -> uui
             algorithms=ALGORITHMS,
             audience=settings.auth_audience,
             issuer=settings.auth_issuer,
+            leeway=CLOCK_DIFFERENCE,
             options={"require": ["exp", "iss", "aud", "sub"]},
         )
         return uuid.UUID(claims["sub"])

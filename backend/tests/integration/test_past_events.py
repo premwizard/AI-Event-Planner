@@ -55,8 +55,8 @@ async def test_create_saves_a_completed_event_with_default_charge(planner_client
 
 
 async def test_past_events_get_no_tasks(planner_client, session):
-    await add(planner_client)
-    await upload(planner_client, csv_bytes(GOOD))
+    await add(planner_client, name="Sen")
+    assert (await upload(planner_client, csv_bytes(GOOD))).json()["imported"] == 1
     assert await session.scalar(select(func.count()).select_from(EventTask)) == 0
 
 
@@ -161,8 +161,9 @@ async def test_missing_file_is_explained(planner_client, request_parts):
 
 
 async def test_import_uses_bulk_inserts(planner_client):
+    rows = [GOOD.replace("Rao", f"Rao {number}") for number in range(50)]
     with count_queries() as statements:
-        response = await upload(planner_client, csv_bytes(*[GOOD] * 50))
+        response = await upload(planner_client, csv_bytes(*rows))
     assert response.json()["imported"] == 50
     inserts = [text for text in statements if text.startswith("INSERT")]
     assert len(inserts) == 2

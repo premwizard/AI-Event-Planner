@@ -123,7 +123,8 @@ export function PriceBuilder({ event, saved, userId }: PriceBuilderProps) {
               removed={removed}
               canRemove={canRemove(category)}
               readOnly={readOnly}
-              busy={needed.busy === category}
+              // After a removal its undo is on screen while the numbers still refresh.
+              busy={needed.busy?.category === category && needed.busy.needed === removed}
               error={needed.failed === category && !isRedirecting(needed.error) ? needed.error : null}
               past={past}
               onType={(typed) => setAmount(category, typed)}

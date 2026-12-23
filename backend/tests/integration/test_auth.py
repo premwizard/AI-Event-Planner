@@ -3,6 +3,7 @@ import base64
 import hmac
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -50,6 +51,17 @@ async def test_bad_login_is_401(client, bad_auth, bad):
 async def test_missing_or_malformed_claims_are_401(client, claims):
     token = make_token(uuid.uuid4(), **claims)
     assert_refused(await get_me(client, bearer(token)))
+
+
+@pytest.mark.parametrize("claim,direction", [("exp", -1), ("nbf", 1), ("iat", 1)])
+async def test_a_clock_may_be_a_few_seconds_off(client, claim, direction):
+    def token(seconds: int) -> str:
+        moment = datetime.now(UTC) + timedelta(seconds=direction * seconds)
+        return make_token(uuid.uuid4(), **{claim: moment})
+
+    accepted = await get_me(client, bearer(token(7)))
+    assert accepted.json()["error"]["code"] == "workspace_required"
+    assert_refused(await get_me(client, bearer(token(13))))
 
 
 @pytest.mark.parametrize("header", ["Bearer not-a-token", "Bearer", "Basic abc"])

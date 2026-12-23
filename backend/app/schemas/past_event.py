@@ -32,6 +32,12 @@ class PastEventIn(BaseModel):
         return value
 
 
+class PastEventRow(PastEventIn):
+    """An event read from a CSV file, with the row number a spreadsheet shows for it."""
+
+    row: int
+
+
 class PastEventOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -44,8 +50,17 @@ class PastEventOut(BaseModel):
     costs: dict[Category, TwoPlaces]
 
 
+class SkippedRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    row: int
+    name: str
+    event_date: date
+
+
 class ImportResult(BaseModel):
-    """What was saved, so the planner can check it."""
+    """What was saved, so the planner can check it, and which rows were there already."""
 
     imported: int
+    skipped: list[SkippedRow]
     events: list[PastEventOut]

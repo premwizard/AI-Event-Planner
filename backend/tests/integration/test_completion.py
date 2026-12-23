@@ -78,6 +78,18 @@ async def test_closed_event_cannot_change(planner_client, event, final):
     assert (await planner_client.get(url)).json()["stage"] == final
 
 
+@pytest.mark.parametrize("day,status", [("2027-03-21", 200), ("2027-03-22", 409)])
+async def test_an_event_still_ahead_cannot_be_completed(planner_client, day, status):
+    # Today is 2027-03-20 in UTC, so somewhere it is already the 21st.
+    created = await create_event(planner_client, event_date=day)
+    url = f"/events/{created['id']}"
+    r = await planner_client.post(f"{url}/complete", json=completion_data())
+    assert r.status_code == status
+    if status == 409:
+        assert r.json()["error"]["code"] == "event_not_finished"
+        assert (await planner_client.get(url)).json() == created
+
+
 async def test_two_completions_at_once(app, real_planner):
     event_id = (await create_event(real_planner))["id"]
     url = f"/events/{event_id}/complete"

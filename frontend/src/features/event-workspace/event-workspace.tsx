@@ -85,7 +85,7 @@ function LoadedEvent({ event }: { event: EventRecord }) {
       today={today}
       closed={closed}
       headingRef={heading}
-      action={!closed && !completing && <Button look="plain" onClick={() => setEditing(true)}>Edit</Button>}
+      action={!closed && !completing && <EditButton onClick={() => setEditing(true)} />}
     />
   );
 
@@ -138,4 +138,9 @@ function LoadedEvent({ event }: { event: EventRecord }) {
       </div>
     </>
   );
+}
+
+/** As easy to press as any button, without pushing the line of facts apart. */
+function EditButton({ onClick }: { onClick: () => void }) {
+  return <Button look="plain" className="-my-2.5" onClick={onClick}>Edit</Button>;
 }

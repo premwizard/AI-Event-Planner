@@ -7,7 +7,7 @@ import type { Schemas } from "@/lib/api";
 export type Task = Schemas["TaskOut"];
 
 /** Longer lists start folded, so that late and next tasks stay close to the top. */
-export const LONG_LIST = 15;
+export const LONG_LIST = 12;
 
 export type Entry =
   | { kind: "today" }
@@ -22,14 +22,24 @@ export type Entry =
       opensStage: boolean;
     };
 
-/** By deadline, then undated ones by stage. Ties keep the API's order, which is oldest first. */
-export function sortTasks(tasks: Task[]): Task[] {
-  return [...tasks].sort((a, b) => {
+/** Done, with no date to say when it was due. Its place is behind today, not ahead. */
+function isFinished(task: Task, doneAtStart: ReadonlySet<string>): boolean {
+  return task.done && !task.due_date && doneAtStart.has(task.id);
+}
+
+/**
+ * Finished work first, then by deadline, then undated tasks by stage. Ties keep the API's order,
+ * oldest first. `doneAtStart` holds the tasks already done when the list opened, because one
+ * ticked just now must not jump away.
+ */
+export function sortTasks(tasks: Task[], doneAtStart: ReadonlySet<string>): Task[] {
+  const group = (task: Task) => (isFinished(task, doneAtStart) ? 0 : task.due_date ? 1 : 2);
+  const compare = (a: Task, b: Task) => {
+    if (group(a) !== group(b)) return group(a) - group(b);
     if (a.due_date && b.due_date) return a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0;
-    if (a.due_date) return -1;
-    if (b.due_date) return 1;
     return ACTIVE_STAGES.indexOf(a.stage) - ACTIVE_STAGES.indexOf(b.stage);
-  });
+  };
+  return [...tasks].sort(compare);
 }
 
 export function daysLate(task: Task, today: string | null): number {
@@ -39,7 +49,6 @@ export function daysLate(task: Task, today: string | null): number {
 
 interface FoldOptions {
   today: string | null;
-  /** Tasks already done when the list opened. One ticked just now must not vanish. */
   doneAtStart: ReadonlySet<string>;
   showDone: boolean;
   showLater: boolean;
@@ -74,19 +83,25 @@ export interface RunUp {
 }
 
 /**
- * Splits sorted tasks at the event day, and marks today among them. Undated tasks belong to
- * whatever is still ahead. `today` is null for a closed event, which has nothing ahead.
+ * Splits sorted tasks at the event day, and marks today among them. Undated tasks still
+ * to do belong to whatever is ahead. `today` is null for a closed event, which has nothing ahead.
  */
-export function runUp(tasks: Task[], eventDate: string, today: string | null): RunUp {
+export function runUp(
+  tasks: Task[],
+  eventDate: string,
+  today: string | null,
+  doneAtStart: ReadonlySet<string>,
+): RunUp {
   const before: Entry[] = [];
   const after: Entry[] = [];
   const eventPassed = today !== null && eventDate < today;
   let lastStage: string | null = null;
 
-  const isBehind = (task: Task) => !today || (task.due_date !== null && task.due_date < today);
+  const isBehind = (task: Task) =>
+    !today || isFinished(task, doneAtStart) || (task.due_date !== null && task.due_date < today);
   const side = (task: Task) => {
     if (task.due_date) return task.due_date <= eventDate ? before : after;
-    return eventPassed ? after : before;
+    return eventPassed && !isFinished(task, doneAtStart) ? after : before;
   };
   const markToday = () => (eventPassed ? after : before).push({ kind: "today" });
 
@@ -96,6 +111,8 @@ export function runUp(tasks: Task[], eventDate: string, today: string | null): R
     if (!marked && !behind) {
       markToday();
       marked = true;
+      // A stage with work on both sides of today is named on both.
+      lastStage = null;
     }
     const opensStage = !task.due_date && task.stage !== lastStage;
     if (!task.due_date) lastStage = task.stage;

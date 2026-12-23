@@ -138,6 +138,13 @@ class QuoteSnapshot(BaseModel):
     similar_events: list[SimilarEventOut]
 
 
+class ClientQuoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # What the planner was looking at. Left out, the price is saved whatever it is now.
+    expected_total: Money = None
+
+
 class ClientQuoteSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

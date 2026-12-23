@@ -5,6 +5,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   // Next.js would otherwise add its own instruction files to this folder.
   agentRules: false,
+  experimental: { agentUpgrade: false },
   headers: async () => headerRules(process.env, process.env.NODE_ENV === "development"),
 };
 

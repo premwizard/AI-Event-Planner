@@ -3,7 +3,7 @@
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -17,8 +17,9 @@ from app.services.pricing import PastEvent, PriceInput, PriceResult, suggest_pri
 from app.services.stages import check_active
 from app.services.workspaces import check_charge
 
-# Enough for a steady median, while older prices drop out and the query stays small.
-MAX_PAST_EVENTS = 50
+# High enough that a rarely used category still finds events that had it, while the query and
+# the reply stay small.
+MAX_PAST_EVENTS = 200
 
 
 async def find_past_events(session: AsyncSession, event: Event) -> list[Event]:
@@ -61,7 +62,14 @@ async def read_price(
     # older overrides. The event repeats on each row, once per override.
     query = (
         select(Event, PriceOverride)
-        .outerjoin(PriceOverride, PriceOverride.event_id == Event.id)
+        .outerjoin(
+            PriceOverride,
+            # Here and not in WHERE, which would drop an event that has no overrides.
+            and_(
+                PriceOverride.event_id == Event.id,
+                PriceOverride.workspace_id == Event.workspace_id,
+            ),
+        )
         .where(Event.workspace_id == workspace.id, Event.id == event_id)
     )
     rows = (await session.execute(query)).all()

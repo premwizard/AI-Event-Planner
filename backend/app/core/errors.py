@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
 
@@ -12,6 +13,9 @@ from starlette.exceptions import HTTPException
 logger = logging.getLogger("app")
 
 HTTP_CODES = {404: "not_found", 405: "method_not_allowed", 413: "request_too_large"}
+
+# Postgres stopped the statement: it took too long, or waited too long for a lock.
+BUSY_STATES = {"57014", "55P03"}
 
 
 class AppError(Exception):
@@ -58,8 +62,27 @@ def log_server_error(request: Request, error: AppError) -> None:
 
 async def handle_pool_timeout(request: Request, error: PoolTimeoutError) -> JSONResponse:
     # Every connection is in use. This is overload, not a fault, and the client may retry.
+    return await _reply_busy(request, error)
+
+
+async def handle_database_error(request: Request, error: DBAPIError) -> JSONResponse:
+    """Failures that may pass get a 503. Any other is a mistake of ours and stays a 500."""
+    state = getattr(error.orig, "sqlstate", None)
+    if state in BUSY_STATES:
+        return await _reply_busy(request, error.orig)
+    # Without a state the server never answered: it could not be reached, or went away.
+    unanswered = isinstance(error, OperationalError) and state is None
+    if unanswered or error.connection_invalidated:
+        lost = AppError(503, "database_unavailable", "The database is not reachable")
+        lost.__cause__ = error.orig
+        return await handle_app_error(request, lost)
+    raise error
+
+
+async def _reply_busy(request: Request, cause: BaseException) -> JSONResponse:
     busy = AppError(503, "server_busy", "The server is busy. Please try again")
-    busy.__cause__ = error
+    # The log names the type of the cause.
+    busy.__cause__ = cause
     return await handle_app_error(request, busy)
 
 
@@ -83,3 +106,4 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(HTTPException, handle_http_error)
     app.add_exception_handler(PoolTimeoutError, handle_pool_timeout)
+    app.add_exception_handler(DBAPIError, handle_database_error)
