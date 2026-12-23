@@ -60,7 +60,7 @@ export function ChargeFields({ choices, saved, readOnly, onChange, inputRef }: C
           label={nameOf(kind)?.field ?? ""}
           hideLabel
           example={isPercent ? "20" : undefined}
-          className="scroll-mb-48"
+          className="scroll-mb-48 max-aside:px-2!"
           value={charge}
           error={chargeProblem(choices)}
           certainty={charge.trim() === "" ? "missing" : "ink"}

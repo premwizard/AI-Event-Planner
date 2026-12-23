@@ -109,11 +109,13 @@ export function useAddTask(eventId: string) {
   });
 }
 
-export function useDeleteTask({ id, event_id: eventId }: Task) {
+/** `onDeleted` runs before the task leaves the list, because its form leaves with it. */
+export function useDeleteTask({ id, event_id: eventId }: Task, onDeleted: () => void) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => apiFetch<void>(`/tasks/${id}`, { method: "DELETE" }),
     onSuccess: () => {
+      onDeleted();
       changeCache(client, eventId, (tasks) => tasks.filter((task) => task.id !== id));
       refreshOverview(client);
     },

@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { Figure } from "@/components/figure";
+import { classNames } from "@/lib/class-names";
 import type { Category } from "@/lib/event-names";
 import { useMoney } from "@/lib/use-money";
 import { useWorkspace } from "@/lib/workspace";
@@ -7,7 +8,7 @@ import { ChargeFields } from "./charge-fields";
 import { readCharge, type Choices } from "./price-draft";
 import { ROW } from "./price-line";
 import type { PriceOut } from "./pricing-queries";
-import { formatRate, isZero, listCategories } from "./wording";
+import { formatRate, isLong, isZero, listCategories } from "./wording";
 
 export type Certainty = "ink" | "pencil";
 
@@ -95,11 +96,13 @@ interface TotalRowProps {
 }
 
 function TotalRow({ label, amount, certainty, children }: TotalRowProps) {
+  const { format } = useMoney();
+  const long = amount !== null && isLong(format(amount));
   return (
     <div className={`${ROW} pt-4`}>
       {label}
       <span className="max-aside:hidden" />
-      <p className="pr-[13px] text-right">
+      <p className={classNames("pr-[13px] text-right", long && "[&_*]:text-[1rem]")}>
         {amount !== null && <Figure value={amount} certainty={certainty} size="sum" />}
       </p>
       <div className="text-pencil max-aside:col-span-full max-aside:mt-1">{children}</div>

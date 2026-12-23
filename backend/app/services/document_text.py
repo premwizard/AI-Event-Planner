@@ -1,0 +1,164 @@
+"""Safe text extraction from uploaded files and pasted text.
+
+PDFs come from strangers, so each is parsed in a separate process (document_reader.py) that is
+stopped at the time limit. Memory is limited by the kernel and a watchdog thread on Linux, and
+only by the watchdog on macOS, which polls and so can be overshot by a large allocation.
+"""
+
+import asyncio
+import json
+import math
+import signal
+import subprocess
+import sys
+import unicodedata
+from dataclasses import dataclass
+from typing import Literal
+
+from app.services import document_reader
+from app.services.document_reader import clean_text
+
+MESSAGES = {
+    "empty": "This file has no text in it.",
+    "unsupported_type": "Upload a PDF or a plain text file.",
+    "too_large": "This file is too large. The limit is 10 MB.",
+    "too_many_pages": "This PDF has too many pages. Upload only the pages with the quote.",
+    "too_much_text": "There is too much text here. Keep only the part with the quote.",
+    "too_slow": "This PDF took too long to read. Copy its text and paste it instead.",
+    "too_complex": "This PDF is too heavy to read. Copy its text and paste it instead.",
+    "encrypted": "This PDF is locked with a password. Upload a copy without one.",
+    "damaged": "This PDF is damaged and cannot be read. Ask for it to be sent again.",
+    "image_only": "This PDF is a picture of a page, so copy the quote and paste the text.",
+}
+
+
+class DocumentError(Exception):
+    """A file we cannot read: a stable code for programs, a sentence for planners."""
+
+    def __init__(self, code: str):
+        self.code = code
+        self.message = MESSAGES[code]
+        super().__init__(self.message)
+
+
+@dataclass(frozen=True)
+class Limits:
+    max_bytes: int = 10 * 1024 * 1024
+    max_pages: int = 100
+    max_characters: int = 500_000
+    timeout_seconds: float = 20
+    # How much the reading process may grow while it works on a PDF.
+    max_memory_bytes: int = 400_000_000
+
+
+@dataclass(frozen=True)
+class PageText:
+    number: int
+    text: str
+
+
+def _decode(data: bytes) -> str | None:
+    """The text of a text file, or None when the bytes are something else."""
+    encoding = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    try:
+        text = data.decode(encoding)
+    except UnicodeDecodeError:
+        return None
+    # A few stray control characters happen in pasted text; many mean a binary file.
+    controls = sum(c not in "\t\n\r\f\v" and unicodedata.category(c) == "Cc" for c in text)
+    return None if controls > max(4, len(text) // 100) else text
+
+
+def detect_kind(data: bytes) -> Literal["pdf", "text"]:
+    """Decide from the content alone. Names and declared types can say anything."""
+    if not data:
+        raise DocumentError("empty")
+    if data[:1024].removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"%PDF-"):
+        return "pdf"
+    if _decode(data) is None:
+        raise DocumentError("unsupported_type")
+    return "text"
+
+
+def _check(data: bytes, limits: Limits) -> Literal["pdf", "text"]:
+    if len(data) > limits.max_bytes:
+        raise DocumentError("too_large")
+    return detect_kind(data)
+
+
+def _read_text(data: bytes, limits: Limits) -> list[PageText]:
+    text = clean_text(_decode(data) or "")
+    if not text.strip():
+        raise DocumentError("empty")
+    if len(text) > limits.max_characters:
+        raise DocumentError("too_much_text")
+    return [PageText(1, text)]
+
+
+def _command(limits: Limits) -> list[str]:
+    numbers = (
+        limits.max_pages,
+        limits.max_characters,
+        limits.max_memory_bytes,
+        math.ceil(limits.timeout_seconds) + 5,
+    )
+    # -I ignores the environment and keeps the script's folder off the import path.
+    return [sys.executable, "-I", document_reader.__file__, *map(str, numbers)]
+
+
+def _pages(status: int, output: bytes) -> list[PageText]:
+    if status in (document_reader.OUT_OF_MEMORY, -signal.SIGKILL):
+        raise DocumentError("too_complex")
+    if status == -signal.SIGALRM:
+        raise DocumentError("too_slow")
+    if status < 0:
+        raise DocumentError("damaged")
+    if status != 0:
+        # Our own fault (a broken install, say), so do not blame the planner's file.
+        raise RuntimeError(f"The PDF reader failed to run (exit status {status}).")
+    result = json.loads(output)
+    if "error" in result:
+        raise DocumentError(result["error"])
+    return [PageText(number, text) for number, text in enumerate(result["pages"], 1)]
+
+
+def read_document(data: bytes, limits: Limits) -> list[PageText]:
+    """Read a PDF or text upload into pages. Blocks; async code uses read_document_async."""
+    if _check(data, limits) == "text":
+        return _read_text(data, limits)
+    try:
+        # run() kills and collects the process itself when the time is up.
+        done = subprocess.run(
+            _command(limits),
+            input=data,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={},
+            timeout=limits.timeout_seconds,
+        )
+    except subprocess.TimeoutExpired:
+        raise DocumentError("too_slow") from None
+    return _pages(done.returncode, done.stdout)
+
+
+async def read_document_async(data: bytes, limits: Limits) -> list[PageText]:
+    """The same as read_document without holding up the event loop."""
+    if await asyncio.to_thread(_check, data, limits) == "text":
+        return await asyncio.to_thread(_read_text, data, limits)
+    process = await asyncio.create_subprocess_exec(
+        *_command(limits),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={},
+    )
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(data), limits.timeout_seconds)
+    except TimeoutError:
+        raise DocumentError("too_slow") from None
+    finally:
+        # Also reached on cancel. Draining the pipe lets the process be collected.
+        if process.returncode is None:
+            process.kill()
+            await process.communicate()
+    return _pages(process.returncode, output)

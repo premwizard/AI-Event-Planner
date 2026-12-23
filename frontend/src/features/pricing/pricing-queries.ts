@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { eventKeys } from "@/features/events/event-queries";
 import { apiFetch, type Schemas } from "@/lib/api";
+import { readAmount } from "./price-draft";
 
 export type PriceOut = Schemas["PriceOut"];
 export type PriceLineDetail = Schemas["PriceLineDetail"];
@@ -49,7 +50,8 @@ export const pricingApi = {
   createQuote: (eventId: string, expectedTotal: string | null) =>
     apiFetch<QuoteSummary>(quotesUrl(eventId), {
       method: "POST",
-      body: { expected_total: expectedTotal },
+      // Left out when the API could not read it. It then checks the price by its own rules.
+      body: expectedTotal && readAmount(expectedTotal) ? { expected_total: expectedTotal } : {},
     }),
   quotes: (eventId: string, limit: number, cursor?: string | null, signal?: AbortSignal) => {
     const page = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";

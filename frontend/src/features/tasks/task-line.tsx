@@ -28,7 +28,11 @@ export function TaskLine({ eventId, eventDate, tasks, today }: TaskLineProps) {
   const [deleted, setDeleted] = useState<Task | null>(null);
   const [added, setAdded] = useState("");
 
-  const all = sortTasks(deleted ? [...tasks, deleted] : tasks, doneAtStart);
+  // The deleted task can still be in the list for a moment, so it is taken out before it goes in.
+  const all = sortTasks(
+    deleted ? [...tasks.filter((task) => task.id !== deleted.id), deleted] : tasks,
+    doneAtStart,
+  );
   const { shown, done, later } = foldTasks(all, { today, doneAtStart, showDone, showLater });
   const { before, after } = runUp(shown, eventDate, today, doneAtStart);
   const eventPassed = today !== null && eventDate < today;

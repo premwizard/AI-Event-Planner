@@ -153,6 +153,13 @@ async def test_rotated_in_key_is_accepted_after_the_retry_gap(service):
     assert await service.status("new-key") == 200
 
 
+@pytest.mark.parametrize("use,status", [("sig", 200), (None, 200), ("enc", 401)])
+async def test_only_keys_meant_for_signatures_are_used(service, use, status):
+    key = {name: value for name, value in JWKS["keys"][0].items() if name != "use"}
+    service.reply = {"keys": [key if use is None else key | {"use": use}]}
+    assert await service.status() == status
+
+
 async def test_removed_key_is_refused_after_a_successful_refresh(service):
     await service.get()
     service.reply = ROTATED

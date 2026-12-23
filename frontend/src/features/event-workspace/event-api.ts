@@ -59,13 +59,15 @@ export function useEditEvent(eventId: string) {
   });
 }
 
-export function useCompleteEvent(eventId: string) {
+/** `onCompleted` runs before the event changes, because the form closes with it. */
+export function useCompleteEvent(eventId: string, onCompleted: () => void) {
   const client = useQueryClient();
   const { saved, refused } = useEventChanged(eventId);
   return useMutation({
     mutationFn: (body: Schemas["EventCompletion"]) =>
       apiFetch<EventRecord>(`/events/${eventId}/complete`, { method: "POST", body }),
     onSuccess: (event) => {
+      onCompleted();
       saved(event);
       void client.invalidateQueries({ queryKey: ["past-events"] });
     },

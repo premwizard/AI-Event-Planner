@@ -12,6 +12,11 @@ export function formatRate(rate: string): string {
   return rate.includes(".") ? rate.replace(/0+$/, "").replace(/\.$/, "") : rate;
 }
 
+/** Long amounts, such as 9,87,65,432.10, need a smaller size to stay inside their column. */
+export function isLong(shown: string): boolean {
+  return shown.length > 11;
+}
+
 export function isZero(amount: string): boolean {
   return !/[1-9]/.test(amount);
 }

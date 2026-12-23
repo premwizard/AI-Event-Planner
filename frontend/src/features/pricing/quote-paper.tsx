@@ -1,3 +1,4 @@
+import { classNames } from "@/lib/class-names";
 import { CATEGORY_NAMES, type Category } from "@/lib/event-names";
 import { dayOfMoment, formatDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
@@ -6,6 +7,9 @@ import { countOf, isZero } from "./wording";
 
 // The printed page has no margins of its own, because the sheet draws them.
 const PAGE_RULES = "@page { size: A4; margin: 0 } @media print { body { background: none } }";
+
+// Two lines at the full size.
+const LONG_NAME = 60;
 
 // Not Tailwind's own narrow sizes: those would also apply on paper, which is narrower than a desk.
 const NARROW =
@@ -28,7 +32,7 @@ export function QuotePaper({ quote }: { quote: QuotePrint }) {
     <main
       className={
         "mx-auto flex w-[210mm] flex-col bg-paper px-[20mm] py-[20mm] text-[1rem] [overflow-wrap:anywhere] " +
-        "mt-4 mb-s7 min-h-[297mm] print:m-0 print:min-h-[296mm] [print-color-adjust:exact] " +
+        "mt-4 mb-s7 min-h-[297mm] print:m-0 print:h-[296mm] print:min-h-0 [print-color-adjust:exact] " +
         NARROW
       }
     >
@@ -43,7 +47,7 @@ export function QuotePaper({ quote }: { quote: QuotePrint }) {
       <p className="font-narrow text-[5.5rem] leading-[0.95] max-narrow:text-[3.75rem] font-bold tracking-[-0.015em] text-plum">
         {formatDay(quote.event_date, "full")}
       </p>
-      <h1 className="mt-3">{quote.event_name}</h1>
+      <h1 className={classNames("mt-3", quote.event_name.length > LONG_NAME && "text-[1.75rem]!")}>{quote.event_name}</h1>
       <p className="mt-2 text-lead">For {quote.client_name}, {guests}</p>
       <Space className="h-[18mm]" />
       <ul className="border-t-2 border-ink">
@@ -71,7 +75,7 @@ export function QuotePaper({ quote }: { quote: QuotePrint }) {
 
 /** Space that gives way first when long names need the room, so the quote stays on one page. */
 const Space = ({ className }: { className: string }) => (
-  <div aria-hidden="true" className={`min-h-6 shrink ${className}`} />
+  <div aria-hidden="true" className={`min-h-4 shrink ${className}`} />
 );
 
 function SumLine({ name, value }: { name: string; value: string }) {

@@ -207,6 +207,13 @@ def test_shown_amounts_add_up():
     assert (r.tax, r.total) == (Decimal("0.02"), Decimal("0.25"))
 
 
+def test_markup_subtotal_is_rounded_before_tax():
+    data = price_input(charge=("markup", "12.5"), tax_rate="50", overrides={VENUE: "0.92"})
+    r = suggest_price(data, [])
+    # 0.92 and 12.5 percent is 1.035. Left unrounded, the total would be 1.555.
+    assert (str(r.subtotal), str(r.tax), str(r.total)) == ("1.04", "0.52", "1.56")
+
+
 @pytest.mark.parametrize(
     "costs",
     [

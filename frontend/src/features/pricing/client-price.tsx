@@ -6,6 +6,7 @@ import { EvidenceStrip } from "./evidence-strip";
 import type { Certainty } from "./price-totals";
 import type { PriceOut } from "./pricing-queries";
 import { useDebounced } from "./use-debounced";
+import { isLong } from "./wording";
 
 interface ClientPriceProps {
   price: PriceOut;
@@ -43,10 +44,20 @@ export function ClientPrice({ price, total, certainty, updating, children }: Cli
           Updating
         </p>
       </div>
-      <div className="max-aside:hidden">
-        <EvidenceStrip past={charged} label={format} suffix=" charged before" current={total} />
+      {/* Without room for its two ends, the scale would only be noise. */}
+      <div className="@container max-aside:hidden">
+        <div className="@max-[290px]:hidden">
+          <EvidenceStrip past={charged} label={format} suffix=" charged before" current={total} />
+        </div>
       </div>
-      <p className="text-right aside:pr-[13px] max-aside:[&_*]:text-[2.5rem]">
+      <p
+        className={classNames(
+          "text-right aside:pr-[13px]",
+          total !== null && isLong(format(total))
+            ? "[&_*]:text-[3rem] max-aside:[&_*]:text-[1.875rem]"
+            : "max-aside:[&_*]:text-[2.5rem]",
+        )}
+      >
         {total === null ? (
           <span className="font-narrow text-price leading-[1.1] text-pencil">
             <span aria-hidden="true">–</span>

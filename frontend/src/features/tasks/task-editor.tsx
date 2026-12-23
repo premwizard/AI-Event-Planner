@@ -27,7 +27,7 @@ export function TaskEditor({ task, onSaved, onClose, onDeleted }: TaskEditorProp
   const [stage, setStage] = useState<Stage>(task.stage);
   const [problems, setProblems] = useState<{ title?: string; due?: string }>({});
   const save = useSaveTask(task);
-  const remove = useDeleteTask(task);
+  const remove = useDeleteTask(task, onDeleted);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -98,7 +98,7 @@ export function TaskEditor({ task, onSaved, onClose, onDeleted }: TaskEditorProp
             look="plain"
             className="ml-auto text-late"
             busy={remove.isPending && "Deleting"}
-            onClick={() => remove.mutate(undefined, { onSuccess: onDeleted })}
+            onClick={() => remove.mutate()}
           >
             Delete
           </Button>

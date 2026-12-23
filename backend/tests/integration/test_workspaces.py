@@ -2,11 +2,12 @@ import asyncio
 import uuid
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.main import create_app
 from app.models.workspace import Workspace
 from tests.conftest import JWKS, bearer, client_for, make_token
+from tests.locks import wait_for_waiters
 
 NEW = {"business_name": "Asha Events", "currency": "INR"}
 
@@ -132,6 +133,21 @@ async def test_new_kind_is_checked_against_the_saved_value(planner_client):
     assert r.status_code == 422
     assert r.json()["error"]["details"][0]["field"] == "body.charge_value"
     assert (await planner_client.get("/workspaces/me")).json()["charge_kind"] == "flat_fee"
+
+
+async def test_a_change_is_checked_against_one_saved_just_before(app, real_planner):
+    query = select(Workspace).where(Workspace.business_name == "Race").with_for_update()
+    async with app.state.sessions() as holder:
+        workspace = await holder.scalar(query)
+        # Allowed for the 20 percent saved now, but not for the amount about to be saved.
+        body = {"charge_kind": "percent_fee"}
+        change = asyncio.create_task(real_planner.patch("/workspaces/me", json=body))
+        await wait_for_waiters(app, 1)
+        workspace.charge_kind, workspace.charge_value = "flat_fee", 5000
+        await holder.commit()
+    assert (await change).status_code == 422
+    saved = (await real_planner.get("/workspaces/me")).json()
+    assert (saved["charge_kind"], saved["charge_value"]) == ("flat_fee", "5000.00")
 
 
 async def test_concurrent_duplicate_gives_one_201_and_one_409(settings):

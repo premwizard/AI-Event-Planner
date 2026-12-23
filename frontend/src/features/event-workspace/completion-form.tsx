@@ -31,7 +31,7 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
   const [draft, setDraft] = useState<CompletionDraft>(() => startDraft(needed, price, format));
   const [checked, setChecked] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  const complete = useCompleteEvent(event.id);
+  const complete = useCompleteEvent(event.id, onCompleted);
 
   const rows = CATEGORIES.filter((category) => draft[category]);
   const unplanned = CATEGORIES.filter((category) => !draft[category]);
@@ -65,7 +65,7 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
     if (complete.isPending) return;
     setChecked(true);
     const result = checkCompletion(draft, needed);
-    if (result.body) return complete.mutate(result.body, { onSuccess: onCompleted });
+    if (result.body) return complete.mutate(result.body);
     focusOn(`[name="${firstProblem(result.problems)}"]`);
   }
 

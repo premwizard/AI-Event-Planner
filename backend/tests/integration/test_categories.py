@@ -97,6 +97,14 @@ async def test_a_priced_category_joins_the_list(planner_client, event):
     assert fields == ["body.costs.photography", "body.costs.music"]
 
 
+async def test_each_event_of_a_workspace_has_its_own_amounts(planner_client, event):
+    other = await create_event(planner_client)
+    await put_price(planner_client, event.id, venue="1000", catering="2000")
+    await put_price(planner_client, other["id"], venue="5", catering="6")
+    totals = [(await read_price(planner_client, id))["total"] for id in (event.id, other["id"])]
+    assert totals == ["3000.00", "11.00"]
+
+
 async def test_preview_prices_a_new_category_without_adding_it(planner_client, event):
     body = price_data(overrides={"venue": "1", "catering": "2", "music": "300"})
     r = await planner_client.post(f"/events/{event.id}/price/preview", json=body)

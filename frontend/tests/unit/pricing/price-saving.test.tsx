@@ -108,6 +108,18 @@ describe("saving", () => {
     expect(api.made("POST /client-quotes").at(-1)?.body).toEqual({ expected_total: "15500.00" });
   });
 
+  it("lets the API explain a total that is too large to send", async () => {
+    const total = "78000000000.00";
+    const api = fakeApi({ price: price({ known_total: total }) });
+    api.handlers["POST /client-quotes"] = () => {
+      throw new ApiError(409, "price_too_large", "The total must be at most 9999999999.99");
+    };
+    await open();
+    await press("Save client quote");
+    expect(await screen.findByText(/The total must be at most/)).toBeVisible();
+    expect(api.made("POST /client-quotes")[0]?.body).toEqual({});
+  });
+
   it("keeps what was typed while the save was running", async () => {
     const api = fakeApi();
     const reply = later<QuoteSummary>();

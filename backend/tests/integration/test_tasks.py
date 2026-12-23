@@ -97,6 +97,13 @@ async def test_stage_change_counts_unfinished_tasks_being_left(planner_client, e
     assert left.json()["unfinished_tasks"] == 1
 
 
+async def test_stage_change_counts_only_this_events_tasks(planner_client, event):
+    # The other event has the same unfinished tasks in the same workspace.
+    await create_event(planner_client)
+    r = await planner_client.post(f"/events/{event.id}/stage", json={"stage": "quoted"})
+    assert r.json()["unfinished_tasks"] == 2
+
+
 async def test_another_workspace_gets_404(planner_client, other_planner_client, event):
     before = await tasks_of(planner_client, event.id)
     task_url = f"/tasks/{before[0]['id']}"

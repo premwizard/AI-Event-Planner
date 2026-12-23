@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { AmountField } from "@/components/amount-field";
 import { Figure } from "@/components/figure";
 import { messageFor } from "@/lib/api-error";
+import { classNames } from "@/lib/class-names";
 import { CATEGORY_NAMES } from "@/lib/event-names";
 import { useMoney } from "@/lib/use-money";
 import { EvidenceStrip } from "./evidence-strip";
@@ -11,6 +12,7 @@ import { EvidenceTable, type PastEvents } from "./evidence-table";
 import { EvidenceButton, LineBasis, type LineActions, type LineState } from "./line-basis";
 import { amountProblem, readAmount } from "./price-draft";
 import type { PriceLineDetail } from "./pricing-queries";
+import { isLong } from "./wording";
 
 export const ROW =
   "grid grid-cols-[minmax(0,1fr)_140px] items-center gap-x-6 " +
@@ -42,6 +44,7 @@ export function PriceLine(props: PriceLineProps) {
   const state = stateOf(text, line, removed);
   const { row, actions } = useFocusAfter(state, props.actions);
 
+  const shown = text ?? (line.amount === null ? "" : format(line.amount));
   const amount = text === undefined ? line.amount : readAmount(text);
   const hasEvidence = line.evidence.length > 0;
   const showEvidence = open && hasEvidence && !removed;
@@ -63,7 +66,7 @@ export function PriceLine(props: PriceLineProps) {
       />
       <div>
         {!removed && readOnly && (
-          <p className="pr-[13px] text-right">
+          <p className={classNames("pr-[13px] text-right", isLong(shown) && "[&_*]:text-[1rem]")}>
             {line.amount === null ? (
               <span className="text-pencil">No amount</span>
             ) : (
@@ -76,9 +79,9 @@ export function PriceLine(props: PriceLineProps) {
             ref={inputRef}
             label={`${name} cost`}
             hideLabel
-            className="scroll-mb-48 scroll-mt-4"
+            className={classNames("scroll-mt-4 scroll-mb-48", isLong(shown) && "px-2! text-[1rem]!")}
             aria-describedby={`${id}-basis`}
-            value={text ?? (line.amount === null ? "" : format(line.amount))}
+            value={shown}
             error={text === undefined ? undefined : amountProblem(text)}
             certainty={state === "gap" ? "missing" : state === "typed" ? "ink" : certaintyOf(line)}
             onChange={(next) => props.onType(next)}
