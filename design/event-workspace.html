@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mehta wedding</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="event-workspace.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to event</a>
+<header class="bar">
+  <a class="who" href="events.html">Juniper and Vale</a>
+  <nav aria-label="Main"><a href="events.html">Events</a><a aria-disabled="true">Past events</a><a aria-disabled="true">Settings</a></nav>
+</header>
+
+<div class="space">
+  <main class="work" id="main">
+    <div class="title">
+      <span class="day">17 Apr</span>
+      <div><h1>Mehta wedding</h1><p>Saturday, in 114 days, 180 guests</p></div>
+    </div>
+
+    <ol class="track" aria-label="Stage">
+      <li aria-current="step">Inquiry</li><li>Quoted</li><li>Booked</li><li>Planning</li><li>Event week</li><li>Completed</li>
+    </ol>
+    <div class="move" id="move">
+      <b id="cancelled" hidden>Cancelled</b>
+      <button class="plain" type="button" id="move-on">Move to Quoted</button>
+      <button class="plain quiet" type="button" id="cancel">Cancel event</button>
+    </div>
+    <div class="move" id="confirm" role="alert" hidden>
+      <span id="warning"></span>
+      <button class="alt" type="button" id="yes">Move anyway</button>
+      <button class="plain" type="button" id="no">Stay here</button>
+    </div>
+
+    <div class="sides">
+    <section aria-labelledby="money">
+    <h2 id="money">Vendors and budget</h2>
+    <dl class="ledger">
+      <div><dt>Venue</dt><dd><a href="quote-review.html">The Orchard House</a></dd><dd class="num">4,800</dd></div>
+      <div><dt>Catering</dt><dd><a href="quote-comparison.html">Compare 3 quotes</a></dd><dd class="num"><span class="pencil">7,560</span></dd></div>
+      <div><dt>Photography</dt><dd><a href="quote-review.html?state=upload">Add a quote</a></dd><dd class="num"><span class="pencil">1,700</span></dd></div>
+      <div><dt>Music</dt><dd><a href="quote-review.html?state=upload">Add a quote</a></dd><dd class="num"><span class="mark" style="margin:0">No price yet</span></dd></div>
+      <div class="sum"><dt>Cost</dt><dd></dd><dd class="num"><span class="pencil">14,060</span></dd></div>
+      <div class="price sum"><dt>Client price</dt><dd><a class="go" href="price-builder.html">Finish the price</a></dd><dd class="num"><span class="pencil">16,872</span></dd></div>
+    </dl>
+    </section>
+
+    <section class="tasks" aria-labelledby="tasks">
+      <h2 id="tasks">Tasks</h2>
+      <ul id="list">
+        <li><time datetime="2026-12-14">14 Dec</time><label><input type="checkbox" checked>First call with the couple</label></li>
+        <li><time class="late" datetime="2026-12-22">22 Dec</time><label><input type="checkbox"><span>Confirm guest count, <b class="late">2 days late</b></span></label></li>
+        <li class="now">Today</li>
+        <li><time datetime="2026-12-28">28 Dec</time><label><input type="checkbox">Choose a caterer</label></li>
+        <li><time datetime="2027-01-05">5 Jan</time><label><input type="checkbox">Ask two photographers for quotes</label></li>
+        <li><span></span><label><input type="checkbox">See the garden at dusk</label></li>
+      </ul>
+      <form id="add"><input aria-label="New task" placeholder="Add a task" autocomplete="off"></form>
+      <span class="day" aria-hidden="true">17 Apr</span>
+    </section>
+    </div>
+  </main>
+
+  <button class="open-aside" type="button" id="open"><span>Assistant</span><span class="mark" id="waiting">1 draft to approve</span></button>
+  <aside class="aside" id="aside" aria-label="Assistant">
+    <button class="plain shut" type="button" id="shut">Close</button>
+    <div class="talk" data-state="ready limit thinking">
+      <p class="asked">Can the couple bring their own wine to the Orchard House?</p>
+      <div>
+        <p>Yes, for a fee of 6 a bottle.</p>
+        <blockquote>Clients may supply wine. Corkage is charged at 6.00 per 75cl bottle opened.
+          <cite><a href="quote-review.html">Orchard House contract, page 4</a></cite></blockquote>
+      </div>
+      <p class="asked">Does Green Fork's quote include tax?</p>
+      <p>The quote does not say. I can ask them.</p>
+      <p class="asked" data-state="thinking">What does Saffron Table charge for late guests?</p>
+      <p data-state="thinking" role="status">Searching 5 documents</p>
+      <div data-state="limit" role="alert">
+        <p class="asked">What does Saffron Table charge for late guests?</p>
+        <p class="late">The assistant is busy. Try again shortly.</p>
+        <button class="alt" type="button" style="margin-top:var(--s2)">Ask again</button>
+      </div>
+      <section class="wait" data-state="ready" id="wait" aria-labelledby="wait-title">
+        <h2 id="wait-title">Message to Green Fork Kitchen</h2>
+        <textarea class="draft" id="draft" aria-label="Message" readonly>Hello Priya,
+
+Thank you for the quote for 17 April. Does the 6,840 total include tax? If not, please send the full amount.
+
+Juniper and Vale</textarea>
+        <div>
+          <button class="alt" type="button" id="approve">Approve draft</button>
+          <button class="plain" type="button" id="edit">Edit</button>
+          <button class="plain" type="button" id="reject">Reject</button>
+        </div>
+      </section>
+      <p id="result" role="status" hidden></p>
+    </div>
+    <form class="ask"><input class="field" aria-label="Ask about this event" placeholder="Ask about this event" autocomplete="off"><button class="alt" type="submit">Ask</button></form>
+  </aside>
+</div>
+<script src="shared.js"></script>
+<script src="event-workspace.js"></script>
+</body>
+</html>

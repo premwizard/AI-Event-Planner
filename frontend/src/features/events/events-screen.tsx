@@ -1,0 +1,100 @@
+"use client";
+
+import type { CSSProperties, ReactNode } from "react";
+import { Button } from "@/components/button";
+import { Notice } from "@/components/notice";
+import { PageHeading } from "@/components/page-heading";
+import { TextLink } from "@/components/text-link";
+import { ApiError, messageFor } from "@/lib/api-error";
+import { formatDay } from "@/lib/dates";
+import { isRedirecting } from "@/lib/query";
+import { monthLines } from "@/lib/run-up";
+import { useToday } from "@/lib/use-today";
+import { EventWall } from "./event-wall";
+import { NEW_EVENT_PATH } from "./event-queries";
+import { MonthNames } from "./lane";
+import { LoadingRows } from "./loading-rows";
+import { useOverview } from "./use-overview";
+
+export function EventsScreen() {
+  const today = useToday();
+  const overview = useOverview(today);
+  const events = overview.data?.pages.flatMap((page) => page.items);
+
+  if (today && events?.length === 0 && !overview.hasNextPage) return <NoEvents />;
+  if (!events && overview.isError && !isRedirecting(overview.error)) {
+    return <LoadingFailed error={overview.error} onRetry={() => overview.refetch()} />;
+  }
+  return (
+    <>
+      <PageHeading action={<TextLink look="alt" href={NEW_EVENT_PATH}>New event</TextLink>}>
+        <span className="sr-only">Events, </span>
+        {/* Holds the line until the browser knows the date, so the page does not jump. */}
+        {today ? formatDay(today, "weekday") : "\u00a0"}
+      </PageHeading>
+      {today && (
+        <div style={{ "--month-lines": monthLines(today) } as CSSProperties}>
+          <MonthNames today={today} />
+          {events ? (
+            <EventWall
+              events={events}
+              pageCount={overview.data?.pages.length ?? 0}
+              today={today}
+              hasMore={overview.hasNextPage}
+              loadingMore={overview.isFetchingNextPage}
+              moreError={overview.isFetchNextPageError ? overview.error : null}
+              onShowMore={() => overview.fetchNextPage()}
+            />
+          ) : (
+            <LoadingRows />
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function WholePage({ children }: { children: ReactNode }) {
+  return <div className="py-s7">{children}</div>;
+}
+
+function NoEvents() {
+  return (
+    <WholePage>
+      <Notice
+        level={1}
+        title="Which day comes first?"
+        actions={
+          <>
+            <TextLink look="go" href={NEW_EVENT_PATH}>Add an event</TextLink>
+            <TextLink look="alt" href="/past-events">Add past events</TextLink>
+          </>
+        }
+      >
+        <p>Add an event, or bring in past events so your prices have something to go on.</p>
+      </Notice>
+    </WholePage>
+  );
+}
+
+function LoadingFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  // The API refuses only one thing about this request: a date that cannot be today anywhere.
+  const wrongClock = error instanceof ApiError && error.status === 422;
+  return (
+    <WholePage>
+      <Notice
+        alert
+        level={1}
+        title="Events did not load"
+        actions={<Button look="go" onClick={onRetry}>Try again</Button>}
+      >
+        <p>
+          Nothing has been lost.{" "}
+          {wrongClock
+            ? "The date on this device looks wrong. Correct it, then try again."
+            : messageFor(error)}
+        </p>
+      </Notice>
+    </WholePage>
+  );
+}

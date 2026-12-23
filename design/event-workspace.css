@@ -1,0 +1,98 @@
+.space { display: grid; grid-template-columns: minmax(0, 1fr) 392px; }
+.work { padding: var(--s5) var(--gutter) var(--s7); min-width: 0; }
+
+.title { display: flex; align-items: center; gap: var(--s5); }
+.title .day { font-size: 2.25rem; padding: 12px 14px; }
+.title p { margin-top: var(--s1); color: var(--pencil); }
+
+/* Stage track: ink behind the current stage, pencil ahead, ending on the day */
+.track { display: grid; grid-template-columns: repeat(5, 1fr) auto; margin-top: var(--s5); }
+.track li { position: relative; padding-top: 22px; color: var(--pencil); }
+.track li::before { content: ""; position: absolute; top: 7px; left: 0; right: 0; border-top: 3px dotted var(--pencil); }
+.track li::after { content: ""; position: absolute; top: 2px; left: 0; width: 12px; height: 12px; border: 2px solid var(--pencil); border-radius: 50%; background: var(--page); }
+.track li:last-child::before { display: none; }
+.track .done::before { border-top: 3px solid var(--ink); }
+.track .done, .track [aria-current] { color: var(--ink); }
+.track .done::after { border-color: var(--ink); background: var(--ink); }
+.track [aria-current] { font-weight: 700; }
+.track [aria-current]::after { top: -1px; width: 18px; height: 18px; border: 5px solid var(--plum); }
+.move { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); min-height: var(--target); margin-top: var(--s1); }
+
+/* One ledger holds vendors and budget: who, and what they cost */
+.ledger { margin-top: var(--s4); border-top: 2px solid var(--ink); }
+.ledger > div {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: var(--s4); align-items: baseline; padding: var(--s3) 0; border-bottom: 1px solid var(--rule);
+}
+.ledger dt { font-weight: 700; }
+.ledger .sum { border: 0; padding-bottom: 0; }
+.ledger .price { align-items: center; padding-top: var(--s1); }
+.ledger .price .num { font: 700 2.25rem/1 var(--font-narrow); }
+.ledger .sum .pencil { font-weight: 700; }
+.ledger .price .pencil { text-underline-offset: 7px; }
+
+.sides { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--s6); margin-top: var(--s5); }
+
+/* Tasks are the run-up: each checkbox sits on a line that ends at the event day */
+.tasks { position: relative; }
+.tasks ul { margin-top: var(--s4); padding-top: var(--s1); border-top: 2px solid var(--ink); }
+.tasks li, .tasks form { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; }
+.tasks li::before, .tasks form::before { content: ""; position: absolute; left: 73px; top: 0; bottom: 0; border-left: 2px solid var(--ink); }
+.tasks form::before, .tasks .now ~ li::before { border-left: 2px dotted var(--pencil); }
+.tasks time { font: 700 1.0625rem/1 var(--font-narrow); }
+.tasks label { position: relative; display: flex; align-items: center; gap: var(--s4); min-height: 48px; cursor: pointer; line-height: 1.3; }
+.tasks input[type="checkbox"] {
+  appearance: none; width: 20px; height: 20px; margin: 0; flex: none; display: grid; place-items: center;
+  background: var(--page); border: 2px solid var(--ink); border-radius: var(--corner);
+}
+.tasks input[type="checkbox"]:checked { background: var(--ink); }
+.tasks input[type="checkbox"]:checked::after { content: ""; width: 5px; height: 10px; margin-top: -3px; border: solid var(--page); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.tasks li:has(:checked) label { color: var(--pencil); text-decoration: line-through; }
+.tasks li:has(:checked) time { color: var(--pencil); }
+.tasks .now { display: block; margin: var(--s1) 0; padding-bottom: 3px; border-bottom: 2px solid var(--ink); font: 700 1.0625rem/1.2 var(--font-narrow); }
+.tasks .now::before { display: none; }
+.tasks form input { grid-column: 2; margin-left: 36px; border: 0; border-bottom: 1px solid var(--edge); background: none; min-height: 48px; padding: 0; }
+.tasks form input::placeholder { color: var(--pencil); opacity: 1; }
+.tasks > .day { margin-left: 46px; }
+
+/* Assistant: a margin beside the work, not a chat window */
+.aside { position: sticky; top: 0; height: calc(100vh - 56px); display: flex; flex-direction: column; background: var(--wash); border-left: 1px solid var(--rule); }
+.talk { flex: 1; overflow-y: auto; padding: var(--s5); display: grid; gap: var(--s4); align-content: start; }
+.talk .asked { font-weight: 700; }
+.talk blockquote { margin: var(--s2) 0 0; padding-left: var(--s3); border-left: 4px solid var(--mark); }
+.talk cite { display: block; font-style: normal; font-size: var(--t-small); margin-top: var(--s1); }
+.wait { border-top: 2px solid var(--ink); padding-top: var(--s4); }
+.wait h2 { font-size: 1.25rem; }
+.draft { width: 100%; margin: var(--s3) 0; padding: var(--s3); min-height: 204px; background: var(--paper); border: 1px solid transparent; border-radius: var(--corner); resize: vertical; line-height: 1.45; }
+.draft:not([readonly]) { border-color: var(--edge); }
+.wait div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.wait .alt { border-color: var(--ink); }
+.ask { padding: var(--s4) var(--s5); border-top: 1px solid var(--rule); display: flex; gap: var(--s2); }
+.open-aside, .shut { display: none; }
+
+@media (max-width: 1100px) {
+  .space { display: block; }
+  .work { padding-bottom: 104px; }
+  .aside { display: none; }
+  .aside.open { display: flex; position: fixed; inset: 0; z-index: 10; height: auto; border: 0; }
+  .shut { display: block; align-self: end; margin: var(--s2) var(--s4) 0; }
+  .open-aside {
+    position: fixed; inset: auto 0 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+    min-height: 56px; padding: 0 var(--gutter); border: 0; border-top: 2px solid var(--ink); background: var(--wash); font-weight: 700;
+  }
+}
+@media (max-width: 1240px) and (min-width: 1101px), (max-width: 860px) {
+  .sides { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .title { gap: var(--s4); }
+  .title .day { font-size: 1.5rem; padding: 10px; }
+  .track li { font-size: 0; }
+  .track .done, .track [aria-current], .track [aria-current] + li { font-size: var(--t-small); }
+  .ledger > div { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s3); }
+  .ledger dd.num { grid-column: 2; grid-row: 1; }
+  .ledger dd:not(.num) { grid-column: 1; grid-row: 2; }
+  .ledger .price dd:not(.num) { grid-column: 1 / -1; grid-row: 2; margin-top: var(--s3); }
+  .ledger .price .go { width: 100%; }
+  .track { grid-template-columns: repeat(5, 1fr) 14px; }
+}

@@ -1,0 +1,47 @@
+/* Makes the design tokens available as Tailwind classes, and removes Tailwind's own
+   colours, sizes, corners and shadows so that only our design can be used. */
+@theme inline {
+  --color-*: initial;
+  --color-ink: var(--ink);
+  --color-pencil: var(--pencil);
+  --color-page: var(--page);
+  --color-wash: var(--wash);
+  --color-paper: var(--paper);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-plum: var(--plum);
+  --color-plum-deep: var(--plum-deep);
+  --color-on-plum: var(--on-plum);
+  --color-mark: var(--mark);
+  --color-late: var(--late);
+  --color-transparent: transparent;
+
+  --font-*: initial;
+  --font-sans: var(--font);
+  --font-narrow: var(--font-narrow);
+
+  --text-*: initial;
+  --text-small: var(--t-small);
+  --text-body: var(--t-body);
+  --text-lead: var(--t-lead);
+  --text-title: var(--t-title);
+  --text-date: var(--t-date);
+  --text-price: var(--t-price);
+
+  /* Plain steps count in 4px: p-1, 2, 3, 4, 6, 10, 16. The named ones shrink on phones. */
+  --spacing: 4px;
+  --spacing-s6: var(--s6);
+  --spacing-s7: var(--s7);
+  --spacing-gutter: var(--gutter);
+  --spacing-target: var(--target);
+
+  --radius-*: initial;
+  --radius-corner: var(--corner);
+  --shadow-*: initial;
+
+  /* max-narrow: up to 760px. max-review: up to 900px. max-aside: up to 1100px. */
+  --breakpoint-*: initial;
+  --breakpoint-narrow: 761px;
+  --breakpoint-review: 901px;
+  --breakpoint-aside: 1101px;
+}

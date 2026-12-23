@@ -1,0 +1,38 @@
+@page { size: A4; margin: 0; }
+body { background: var(--wash); }
+.tools { display: flex; align-items: center; justify-content: space-between; padding: var(--s3) var(--gutter); }
+.page {
+  width: 210mm; min-height: 297mm; margin: var(--s4) auto var(--s7); padding: 22mm 20mm;
+  display: flex; flex-direction: column; background: var(--paper); font-size: 1rem;
+}
+.from { display: flex; justify-content: space-between; align-items: baseline; }
+.from strong { font: 700 1.25rem/1 var(--font-narrow); }
+.for { margin-top: 24mm; }
+.for .date { font: 700 5.5rem/0.95 var(--font-narrow); color: var(--plum); letter-spacing: -0.015em; }
+.for h1 { font-size: 2.5rem; margin-top: var(--s3); }
+.for p { margin-top: var(--s2); font-size: var(--t-lead); }
+.services { margin-top: 18mm; border-top: 2px solid var(--ink); }
+.services li { display: grid; grid-template-columns: 42mm 1fr; gap: var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--rule); }
+.services b { font: 700 1.25rem/1.25 var(--font-narrow); }
+.sum { margin-top: auto; padding-top: 14mm; }
+.sum div { display: flex; justify-content: space-between; align-items: baseline; padding: var(--s2) 0; }
+.sum .final { border-top: 2px solid var(--ink); padding-top: var(--s4); margin-top: var(--s2); }
+.final dt { font: 700 var(--t-title)/1 var(--font-narrow); }
+.final dd { font: 700 4rem/1 var(--font-narrow); }
+
+@media (max-width: 840px) {
+  .page { width: auto; min-height: 0; margin: 0; padding: var(--s6) var(--gutter); }
+  .for { margin-top: var(--s6); }
+  .for .date { font-size: 3.75rem; }
+  .for h1 { font-size: 2rem; }
+  .services { margin-top: var(--s6); }
+  .services li { grid-template-columns: 1fr; gap: 2px; }
+  .final dd { font-size: 3rem; }
+}
+@media print {
+  .tools { display: none; }
+  body { background: none; }
+  .page { width: 210mm; min-height: 296mm; margin: 0; padding: 22mm 20mm; }
+  .services li { break-inside: avoid; grid-template-columns: 42mm 1fr; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

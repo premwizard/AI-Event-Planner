@@ -1,0 +1,51 @@
+/* Vendors stand side by side. Yellow marks what differs, always with the reason in words. */
+.compare { padding: var(--s4) var(--gutter) var(--s6); }
+.table { margin-top: var(--s4); }
+.table [role="row"] { display: grid; grid-template-columns: 210px repeat(var(--vendors), minmax(0, 1fr)); }
+.table [role="row"] > * { padding: 11px var(--s4); border-bottom: 1px solid var(--rule); min-width: 0; }
+.table [role="rowheader"] { padding-left: 0; font-weight: 700; }
+.table [role="cell"] { text-align: right; border-left: 1px solid var(--rule); }
+.table small { display: block; font-size: var(--t-small); color: var(--pencil); }
+.table .section > * { border-bottom: 2px solid var(--ink); }
+
+/* The whole heading is the control, so choosing a vendor is a large target */
+.pick { padding: 0 !important; border-left: 1px solid var(--rule); }
+.pick label { display: block; height: 100%; padding: var(--s3) var(--s4) var(--s4); cursor: pointer; border-top: 5px solid transparent; }
+.pick label:hover { background: var(--wash); }
+.pick .vendor { display: flex; align-items: center; gap: var(--s3); min-height: 32px; font: 700 1.375rem/1.1 var(--font-narrow); }
+.pick input { width: 22px; height: 22px; margin: 0; accent-color: var(--plum); flex: none; }
+.pick .total { display: block; margin-top: var(--s2); text-align: right; font: 700 var(--t-date)/1.1 var(--font-narrow); }
+.pick .why { display: block; text-align: right; min-height: 24px; }
+.pick:has(:checked) label { border-top-color: var(--plum); background: var(--wash); }
+.table [role="cell"].on { background-color: var(--wash); }
+
+/* Missing is drawn as a struck-out cell, not left blank like a loading fault */
+.gone { background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--rule) 7px 8px); }
+.gone span { background: var(--page); padding: 1px 4px; color: var(--pencil); }
+.on.gone span { background: var(--wash); }
+.table .mark { margin: 0; }
+
+.result dl { display: flex; gap: var(--s6); }
+.result dt { font-size: var(--t-small); color: var(--pencil); }
+.result dd { font: 700 1.5rem/1.15 var(--font-narrow); }
+.result dd s { font-weight: 500; color: var(--pencil); font-size: 1.125rem; margin-right: var(--s2); }
+.result dd .pencil { font-weight: 700; }
+.overlap:empty { display: none; }
+
+@media (max-width: 760px) {
+  .table [role="row"] { grid-template-columns: repeat(var(--vendors), minmax(0, 1fr)); }
+  .table [role="row"] > * { padding: 4px var(--s2) 9px; }
+  .table [role="rowheader"] { grid-column: 1 / -1; border: 0; padding: 9px 0 0; font-size: var(--t-small); }
+  .table .section [role="columnheader"]:first-child { display: none; }
+  .table [role="cell"]:nth-child(2), .pick:nth-child(2) { border-left: 0; }
+  .pick label { padding: var(--s2) var(--s2) var(--s3); }
+  .pick .vendor { flex-direction: column; align-items: start; min-height: 78px; font-size: 1.125rem; }
+  .pick .total { font-size: 1.625rem; }
+  .pick .why { min-height: 24px; font-size: var(--t-small); line-height: 1.5; }
+  .gone span { padding: 1px 2px; font-size: var(--t-small); }
+  .result { flex-wrap: wrap; }
+  .result dl { width: 100%; justify-content: space-between; gap: var(--s3); }
+  .result dd { font-size: 1.25rem; }
+  .result dd s { display: none; }
+  .result .go { width: 100%; }
+}

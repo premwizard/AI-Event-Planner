@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Price, Mehta wedding</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="price-builder.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to price</a>
+<header class="bar">
+  <a class="who" href="events.html">Juniper and Vale</a>
+  <nav aria-label="Main"><a href="events.html">Events</a><a aria-disabled="true">Past events</a><a aria-disabled="true">Settings</a></nav>
+</header>
+<div class="crumb"><a href="event-workspace.html">Mehta wedding</a><span>Saturday 17 April, 180 guests</span></div>
+
+<main class="sheet" id="main">
+  <h1>Price</h1>
+  <div data-state="ready new">
+    <!-- price-builder.js draws one line per category from price-data.js -->
+    <div class="lines" id="lines"></div>
+
+    <div class="total">
+      <span class="label">Cost</span>
+      <span class="gap"></span>
+      <output class="num sum" id="cost"></output>
+      <p class="note quiet" id="range"></p>
+    </div>
+    <div class="total">
+      <div class="charge">
+        <select class="field" id="charge-kind" aria-label="Your charge">
+          <option value="markup">Markup</option><option value="flat">Flat fee</option><option value="percent">Fee</option>
+        </select>
+        <input class="field" id="charge" inputmode="decimal" value="20" aria-label="Markup, percent"><span id="unit">%</span>
+      </div>
+      <span class="gap"></span>
+      <output class="num sum" id="charge-amount"></output>
+      <p class="note quiet" id="charge-note"></p>
+    </div>
+
+    <div class="total client">
+      <span class="label">Client price</span>
+      <div class="strip" id="client-strip"></div>
+      <output class="price" id="price"></output>
+      <div><button class="go" type="button" id="save"></button></div>
+    </div>
+    <p class="sr" role="status" id="spoken"></p>
+  </div>
+
+  <div data-state="loading" aria-busy="true">
+    <p class="sr" role="status">Loading past events</p>
+    <div class="lines" aria-hidden="true">
+      <div class="line"><h2>Venue</h2><i class="ghost"></i><i class="ghost"></i><i class="ghost"></i></div>
+      <div class="line"><h2>Catering</h2><i class="ghost"></i><i class="ghost"></i><i class="ghost"></i></div>
+      <div class="line"><h2>Photography</h2><i class="ghost"></i><i class="ghost"></i><i class="ghost"></i></div>
+    </div>
+  </div>
+
+  <section class="notice" data-state="error" role="alert" style="padding-left:0">
+    <h2>Past events did not load</h2>
+    <p>Your amounts are saved. Try again, or carry on with your own numbers.</p>
+    <div><a class="go" href="price-builder.html">Try again</a><a class="alt" href="price-builder.html?state=new">Use my own numbers</a></div>
+  </section>
+</main>
+<script src="shared.js"></script>
+<script src="price-data.js"></script>
+<script src="price-builder.js"></script>
+</body>
+</html>

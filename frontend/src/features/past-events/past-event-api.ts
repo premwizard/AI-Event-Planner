@@ -1,0 +1,100 @@
+"use client";
+
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { eventKeys } from "@/features/events/event-queries";
+import { apiFetch, type Schemas } from "@/lib/api";
+import type { EventRecord } from "@/features/event-workspace/event-api";
+
+export type PastEvent = Schemas["PastEventOut"];
+export type PastEventBody = Schemas["PastEventIn"];
+
+export interface SkippedRow {
+  row: number;
+  name: string;
+  event_date: string;
+}
+export type ImportResult = Schemas["ImportResult"] & { skipped?: SkippedRow[] };
+
+/** Every past-event cache address starts with this. Completing an event refreshes it too. */
+export const PAST_EVENTS_KEY = ["past-events"] as const;
+export const PAST_EVENTS_PATH = "/past-events";
+
+export function usePastEvents() {
+  return useInfiniteQuery({
+    queryKey: [...PAST_EVENTS_KEY, "list"],
+    queryFn: ({ pageParam, signal }) => {
+      const cursor = pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : "";
+      return apiFetch<Schemas["Page_PastEventOut_"]>(`/past-events?limit=50${cursor}`, { signal });
+    },
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next_cursor,
+  });
+}
+
+/** Suggested prices are worked out from past events, so prices are refreshed as well. */
+function useRefresh() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: PAST_EVENTS_KEY });
+    void client.invalidateQueries({ queryKey: eventKeys.all });
+  };
+}
+
+export function useAddPastEvent() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (body: PastEventBody) =>
+      apiFetch<PastEvent>("/past-events", { method: "POST", body }),
+    onSuccess: refresh,
+  });
+}
+
+export function useCorrectPastEvent(id: string) {
+  const client = useQueryClient();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (body: PastEventBody) =>
+      apiFetch<PastEvent>(`/past-events/${id}`, { method: "PUT", body }),
+    onSuccess: (saved) => {
+      client.setQueryData<EventRecord>(eventKeys.one(id), (event) => event && { ...event, ...saved });
+      refresh();
+    },
+  });
+}
+
+export function useDeletePastEvent(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<void>(`/past-events/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      // Its own page is still open for a moment. Loading it again would only say "not found".
+      void client.cancelQueries({ queryKey: eventKeys.one(id) });
+      void client.invalidateQueries({ queryKey: PAST_EVENTS_KEY });
+      void client.invalidateQueries({ queryKey: eventKeys.all, refetchType: "none" });
+    },
+  });
+}
+
+export function useImportPastEvents() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: async (file: File) => {
+      const body = new FormData();
+      // Copied first: a file edited after it was chosen would fail while it is being sent.
+      body.append("file", new Blob([await readFile(file)], { type: "text/csv" }), file.name);
+      return apiFetch<ImportResult>("/past-events/import", { method: "POST", body });
+    },
+    onSuccess: refresh,
+  });
+}
+
+/** The file on disk is no longer the one that was chosen, or cannot be opened. */
+export class UnreadableFile extends Error {}
+
+async function readFile(file: File): Promise<ArrayBuffer> {
+  try {
+    return await file.arrayBuffer();
+  } catch {
+    throw new UnreadableFile();
+  }
+}

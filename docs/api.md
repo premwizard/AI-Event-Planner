@@ -1,0 +1,305 @@
+# API
+
+The interactive reference is at `/docs` on a running API. Ids below are examples.
+
+## Basics
+
+**Login.** Every endpoint except `/health` and `/ready` needs
+`Authorization: Bearer <Supabase token>`. A missing or bad token gets 401 `invalid_login`.
+
+**Workspace.** Create one first. Until then other endpoints answer 404 `workspace_required`.
+You only ever see your own data; another workspace's row is 404.
+
+**Formats.**
+
+- Bodies are JSON, except the CSV upload.
+- Money and rates are sent back as strings with two decimals. Send them as strings or numbers,
+  with at most two decimals.
+- Dates are strictly `YYYY-MM-DD`, in the years 2000 to 2100. Numbers and timestamps are refused.
+- Timestamps are UTC.
+- Unknown fields are refused with 422.
+
+**Values.**
+
+| Name | Allowed |
+|---|---|
+| `event_type` | `wedding`, `corporate`, `birthday`, `other` |
+| category | `venue`, `catering`, `photography`, `decor`, `music`, `other` |
+| `stage` | `inquiry`, `quoted`, `booked`, `planning`, `event_week`, `completed`, `cancelled` |
+| `charge_kind` | `markup`, `flat_fee`, `percent_fee` |
+
+**Lists** take `limit` (default 25, maximum 100) and `cursor`. They return
+`{"items": [...], "next_cursor": "..."}`. Pass `next_cursor` back to get the next page; it is
+`null` on the last one. A damaged cursor is 400 `invalid_cursor`.
+
+**Request size.** At most 1 MB. The CSV import allows a 1 MB file plus 64 KB of upload
+overhead. Larger requests get 413 `request_too_large`.
+
+**Every reply** carries `x-request-id`, which also appears in the server log.
+
+## Errors
+
+Every error has this shape:
+
+```json
+{"error": {"code": "validation_error", "message": "Some values are not valid", "details": [{"field": "body.guest_count", "message": "Input should be greater than 0"}]}}
+```
+
+`message` is safe to show to a user. `details` is often empty.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_cursor` | The page cursor is damaged or belongs to another list |
+| 401 | `invalid_login` | Token missing, expired or not valid |
+| 404 | `workspace_required` | Create a workspace first |
+| 404 | `event_not_found`, `task_not_found`, `client_quote_not_found` | No such row in your workspace |
+| 404 | `not_found` | No such path |
+| 405 | `method_not_allowed` | The path does not take this method |
+| 409 | `workspace_exists` | You already have a workspace |
+| 409 | `event_closed` | The event is completed or cancelled |
+| 409 | `use_complete` | Use the complete endpoint to reach `completed` |
+| 409 | `price_incomplete` | A category has no amount; `details` names them |
+| 409 | `price_too_large` | The total does not fit, so it cannot be saved |
+| 409 | `price_unavailable` | The event's stored data cannot be priced |
+| 413 | `request_too_large` | The request body is over the limit |
+| 413 | `file_too_large` | The CSV file is over 1 MB |
+| 422 | `validation_error` | A value is not valid; `details` names the field |
+| 422 | `invalid_csv` | The CSV was rejected and nothing was imported |
+| 500 | `internal_error` | Something went wrong; quote the request id |
+| 503 | `server_busy` | No database connection was free; try again |
+| 503 | `database_unavailable` | `/ready` cannot reach the database |
+| 503 | `login_unavailable` | The signing keys cannot be fetched |
+
+## Health
+
+| Endpoint | Meaning |
+|---|---|
+| `GET /health` | The process is up |
+| `GET /ready` | It can reach the database |
+
+Both answer:
+
+```json
+{"status": "ok"}
+```
+
+## Workspace
+
+| Endpoint | Does |
+|---|---|
+| `POST /workspaces` | Create your workspace (201) |
+| `GET /workspaces/me` | Read it |
+| `PATCH /workspaces/me` | Change any of it except the currency |
+
+`POST /workspaces` needs `business_name` and `currency` (three capital letters). Optional:
+`charge_kind` (default `markup`), `charge_value` (20), `yearly_increase` (0) and
+`client_tax_rate` (0). A markup is at most 1000 percent and a percent fee at most 100.
+
+```json
+{"business_name": "Asha Events", "currency": "INR"}
+```
+
+```json
+{"id": "7e187b03-8eac-4865-8f27-e14a2c417088", "business_name": "Asha Events", "currency": "INR", "charge_kind": "markup", "charge_value": "20.00", "yearly_increase": "0.00", "client_tax_rate": "0.00"}
+```
+
+`PATCH /workspaces/me`, sending only what changes:
+
+```json
+{"yearly_increase": "6", "client_tax_rate": "18"}
+```
+
+The reply is the whole workspace.
+
+## Events
+
+| Endpoint | Does |
+|---|---|
+| `POST /events` | Create an event (201), with the starting tasks |
+| `GET /events` | List, newest first. Optional `stage` filter |
+| `GET /events/{id}` | Read one |
+| `PATCH /events/{id}` | Change fields of an active event |
+| `POST /events/{id}/stage` | Move to another stage |
+| `POST /events/{id}/complete` | Record what it cost and finish it |
+
+`POST /events`. All fields are required:
+
+```json
+{"name": "Meera and Ravi", "client_name": "Meera", "event_type": "wedding", "guest_count": 150, "event_date": "2027-03-20", "needed_categories": ["venue", "catering"]}
+```
+
+```json
+{"id": "526000a2-1bd2-45c5-990a-c70839e34edd", "name": "Meera and Ravi", "client_name": "Meera", "event_type": "wedding", "guest_count": 150, "event_date": "2027-03-20", "stage": "inquiry", "needed_categories": ["venue", "catering"], "charge_kind": "markup", "charge_value": "20.00", "charged_amount": null, "costs": {}, "created_at": "2026-12-23T22:33:59.904724Z"}
+```
+
+`PATCH /events/{id}` takes any of the fields above, plus `charge_kind` and `charge_value`:
+
+```json
+{"guest_count": 160}
+```
+
+`GET /events` includes past events too; theirs have an empty `client_name`.
+
+### Stage
+
+`completed` is refused here (409 `use_complete`); `cancelled` is allowed.
+
+```json
+{"stage": "quoted"}
+```
+
+The reply holds the event and the number of tasks left unfinished in the stage it came from:
+
+```json
+{"event": {"id": "526000a2-1bd2-45c5-990a-c70839e34edd", "name": "Meera and Ravi", "client_name": "Meera", "event_type": "wedding", "guest_count": 150, "event_date": "2027-03-20", "stage": "quoted", "needed_categories": ["venue", "catering"], "charge_kind": "markup", "charge_value": "20.00", "charged_amount": null, "costs": {}, "created_at": "2026-12-23T22:33:59.904724Z"}, "unfinished_tasks": 2}
+```
+
+### Complete
+
+`costs` must include every category in `needed_categories`.
+
+```json
+{"charged_amount": "200000", "costs": {"venue": "65000", "music": "25000"}}
+```
+
+```json
+{"id": "f219f561-e238-4df3-b93e-c16f45b07f84", "name": "Office party", "client_name": "Acme", "event_type": "corporate", "guest_count": 100, "event_date": "2027-02-05", "stage": "completed", "needed_categories": ["venue", "music"], "charge_kind": "markup", "charge_value": "20.00", "charged_amount": "200000.00", "costs": {"venue": "65000.00", "music": "25000.00"}, "created_at": "2026-12-23T22:34:00.016500Z"}
+```
+
+Leaving a cost out:
+
+```json
+{"error": {"code": "validation_error", "message": "Some values are not valid", "details": [{"field": "body.costs.music", "message": "Enter what this cost"}]}}
+```
+
+Changing a completed or cancelled event:
+
+```json
+{"error": {"code": "event_closed", "message": "This event is completed and can no longer be changed", "details": []}}
+```
+
+## Tasks
+
+| Endpoint | Does |
+|---|---|
+| `GET /events/{id}/tasks` | List, oldest first |
+| `POST /events/{id}/tasks` | Add one (201) |
+| `PATCH /tasks/{task_id}` | Change `title`, `stage`, `due_date` or `done` |
+| `DELETE /tasks/{task_id}` | Delete (204, no body) |
+
+`title` is required when adding. `stage` defaults to the event's current stage and must be an
+active one. `due_date` may be `null`. `done` must be `true` or `false`.
+
+```json
+{"title": "Book the mehendi artist", "due_date": "2027-02-01"}
+```
+
+```json
+{"id": "86d5b144-85fa-4c00-abd1-51fcb4a66e0b", "event_id": "526000a2-1bd2-45c5-990a-c70839e34edd", "stage": "inquiry", "title": "Book the mehendi artist", "due_date": "2027-02-01", "done": false, "created_at": "2026-12-23T22:33:59.937210Z"}
+```
+
+```json
+{"done": true}
+```
+
+## Past events
+
+| Endpoint | Does |
+|---|---|
+| `GET /past-events` | List completed events, latest date first |
+| `POST /past-events` | Add one (201) |
+| `POST /past-events/import` | Import a CSV file (201) |
+
+Completed events made in the app are listed here too. `charged_amount` is optional, `costs`
+needs at least one category, the date cannot be in the future, and unknown fields are refused.
+
+```json
+{"name": "Sharma wedding", "event_type": "wedding", "event_date": "2025-02-10", "guest_count": 120, "charged_amount": "420000", "costs": {"venue": "100000", "catering": "240000"}}
+```
+
+```json
+{"id": "923e24c7-40cd-4020-aa0c-816aacce3a17", "name": "Sharma wedding", "event_type": "wedding", "guest_count": 120, "event_date": "2025-02-10", "charged_amount": "420000.00", "costs": {"venue": "100000.00", "catering": "240000.00"}}
+```
+
+### CSV import
+
+Send `multipart/form-data` with one file in a field named `file`:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" -F "file=@past.csv" http://localhost:8000/past-events/import
+```
+
+The first row must name these columns, separated by commas:
+
+```
+name,event_type,event_date,guest_count,charged,venue,catering,photography,decor,music,other
+Annual dinner,corporate,2025-12-05,90,"2,10,000",60000,110000,,,,
+```
+
+A blank cost means the service was not used, and `charged` may be blank. Amounts with commas
+need quotes. At most 1 MB and 1,000 events, saved as UTF-8.
+
+```json
+{"imported": 1, "events": [{"id": "47640576-c3f0-41ce-b3a9-159e7428935d", "name": "Annual dinner", "event_type": "corporate", "guest_count": 90, "event_date": "2025-12-05", "charged_amount": "210000.00", "costs": {"venue": "60000.00", "catering": "110000.00"}}]}
+```
+
+One bad row rejects the whole file. Up to 50 problems are listed, with spreadsheet row numbers:
+
+```json
+{"error": {"code": "invalid_csv", "message": "Nothing was imported. Fix the problems listed and upload the file again.", "details": [{"row": 2, "column": "event_date", "message": "Enter a real date as YYYY-MM-DD, for example 2025-02-10."}, {"row": 2, "column": "guest_count", "message": "Guest count must be a whole number above zero."}]}}
+```
+
+## Price and client quotes
+
+| Endpoint | Does |
+|---|---|
+| `GET /events/{id}/price` | The suggested price |
+| `PUT /events/{id}/price` | Set the charge and your own amounts |
+| `POST /events/{id}/client-quotes` | Save the current price as the next version (201) |
+| `GET /events/{id}/client-quotes` | List versions, newest first |
+| `GET /client-quotes/{quote_id}` | A saved quote with all its detail |
+| `GET /client-quotes/{quote_id}/print` | What the client may see |
+
+The rules and a worked example are in [Architecture](architecture.md#pricing-rules).
+
+`GET /events/{id}/price`:
+
+```json
+{"lines": [{"category": "venue", "amount": "134832.00", "low": "112360.00", "high": "159000.00", "basis": "past_events", "match_count": 3, "low_confidence": false}, {"category": "catering", "amount": "337080.00", "low": "333900.00", "high": "370788.00", "basis": "past_events", "match_count": 3, "low_confidence": false}], "cost": "471912.00", "cost_low": "446260.00", "cost_high": "529788.00", "fee": "0.00", "subtotal": "566294.40", "tax": "101932.99", "total": "668227.39", "complete": true, "charge_kind": "markup", "charge_value": "20.00", "similar_events": [{"id": "45fdaa8d-045d-46c5-a934-19c8af8e8af9", "name": "Khan wedding", "guest_count": 180, "year": 2026, "charged_amount": "660000.00"}]}
+```
+
+(`similar_events` lists every match; one is shown.) `basis` is `override`, `selected_quote`,
+`past_events` or `missing`. When a line is missing, its amount and all the totals are `null` and
+`complete` is `false`.
+
+`PUT /events/{id}/price` replaces the charge and all your amounts, so send all three fields.
+Use `"overrides": {}` to go back to suggestions. It replies like `GET`.
+
+```json
+{"charge_kind": "percent_fee", "charge_value": "10", "overrides": {"venue": "140000"}}
+```
+
+`POST /events/{id}/client-quotes` has no body. Its reply, also returned by
+`GET /client-quotes/{quote_id}`, includes vendor costs and is for the planner only:
+
+```json
+{"id": "13e59bfc-51b6-4572-aeb2-fa77a31cf36e", "version": 1, "total": "619249.84", "created_at": "2026-12-23T22:33:59.984507Z", "event_id": "526000a2-1bd2-45c5-990a-c70839e34edd", "snapshot": {"format": 1, "business_name": "Asha Events", "currency": "INR", "client_name": "Meera", "event_name": "Meera and Ravi", "event_type": "wedding", "event_date": "2027-03-20", "guest_count": 150, "charge_kind": "percent_fee", "charge_value": "10.00", "client_tax_rate": "18.00", "yearly_increase": "6.00", "price": {"lines": [{"category": "venue", "amount": "140000.00", "low": "140000.00", "high": "140000.00", "basis": "override", "match_count": 3, "low_confidence": false}, {"category": "catering", "amount": "337080.00", "low": "333900.00", "high": "370788.00", "basis": "past_events", "match_count": 3, "low_confidence": false}], "cost": "477080.00", "cost_low": "473900.00", "cost_high": "510788.00", "fee": "47708.00", "subtotal": "524788.00", "tax": "94461.84", "total": "619249.84"}, "similar_events": [{"id": "45fdaa8d-045d-46c5-a934-19c8af8e8af9", "name": "Khan wedding", "guest_count": 180, "year": 2026, "charged_amount": "660000.00"}]}}
+```
+
+The list returns only the summary:
+
+```json
+{"items": [{"id": "13e59bfc-51b6-4572-aeb2-fa77a31cf36e", "version": 1, "total": "619249.84", "created_at": "2026-12-23T22:33:59.984507Z"}], "next_cursor": null}
+```
+
+The print view has no costs or markup. `planning_fee` is `null` for a markup.
+
+```json
+{"business_name": "Asha Events", "client_name": "Meera", "event_name": "Meera and Ravi", "event_date": "2027-03-20", "guest_count": 150, "currency": "INR", "services": ["venue", "catering"], "planning_fee": "47708.00", "tax": "94461.84", "total": "619249.84", "version": 1, "created_at": "2026-12-23T22:33:59.984507Z"}
+```
+
+Saving while a category has no amount:
+
+```json
+{"error": {"code": "price_incomplete", "message": "Enter an amount for every category before saving a quote", "details": [{"field": "music", "message": "Enter an amount"}]}}
+```

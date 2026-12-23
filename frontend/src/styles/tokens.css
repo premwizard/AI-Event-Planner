@@ -1,0 +1,59 @@
+/* Copied from design/tokens.css, which stays the visual source of truth. */
+:root {
+  /* Certainty: ink is agreed, pencil is still an estimate */
+  --ink: #24121f;
+  --pencil: #665c69;
+
+  /* Surfaces */
+  --page: #fdfcfd;
+  --wash: #f3eef2;
+  --paper: #ffffff;
+  --rule: #ddd4da;
+  --edge: #85787f; /* control outlines: at least 3:1 on page and wash */
+
+  /* Plum is where you are heading: the next action and the event day */
+  --plum: #7a1b4e;
+  --plum-deep: #5a1038;
+  --on-plum: #ffffff;
+
+  /* Highlighter: look here. Always sits behind words that say why */
+  --mark: #ffe27a;
+  --late: #a8200f;
+
+  /* One family in two widths, self-hosted. Licences are in public/licences */
+  --font: "Sofia Sans Variable", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-narrow: "Sofia Sans Condensed Variable", "Avenir Next Condensed", "Arial Narrow", sans-serif;
+
+  --t-small: 0.8125rem;
+  --t-body: 0.9375rem;
+  --t-lead: 1.125rem;
+  --t-title: 1.5rem;
+  --t-date: 2.5rem;
+  --t-price: 4rem;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 40px;
+  --s7: 64px;
+
+  --corner: 2px;
+  --target: 40px;
+  --gutter: 48px;
+  --quick: 140ms;
+  --settle: 240ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --t-date: 2rem;
+    --t-price: 3rem;
+    --target: 44px;
+    --gutter: 16px;
+    --s6: 32px;
+    --s7: 48px;
+  }
+}

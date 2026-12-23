@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catering quotes, Mehta wedding</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="quote-comparison.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to quotes</a>
+<header class="bar">
+  <a class="who" href="events.html">Juniper and Vale</a>
+  <nav aria-label="Main"><a href="events.html">Events</a><a aria-disabled="true">Past events</a><a aria-disabled="true">Settings</a></nav>
+</header>
+<div class="crumb"><a href="event-workspace.html">Mehta wedding</a><span>Saturday 17 April, 180 guests</span></div>
+
+<main id="main">
+  <div class="compare">
+    <h1>Catering</h1>
+    <!-- quote-comparison.js draws the table so sums always match the line items -->
+    <div class="table" id="table" role="table" aria-label="Catering quotes" data-state="ready"></div>
+
+    <div data-state="loading" aria-busy="true" style="max-width:640px;margin-top:var(--s5)">
+      <p role="status">Reading Green Fork's quote. You can leave this page.</p>
+      <i class="ghost" style="margin:20px 0"></i><i class="ghost" style="margin:20px 0;width:80%"></i><i class="ghost" style="margin:20px 0;width:90%"></i>
+    </div>
+    <section class="notice" data-state="empty" style="padding-left:0">
+      <p>No catering quotes yet. The price uses 7,560 from past events until you choose one.</p>
+      <div><a class="go" href="quote-review.html?state=upload">Add a quote</a></div>
+    </section>
+    <section class="notice" data-state="error" role="alert" style="padding-left:0">
+      <p>The quotes did not load. Your choices are saved.</p>
+      <div><a class="go" href="quote-comparison.html">Try again</a></div>
+    </section>
+  </div>
+
+  <div class="result" data-state="ready">
+    <dl aria-live="polite">
+      <div><dt>Catering</dt><dd id="catering"></dd></div>
+      <div><dt>Cost</dt><dd id="cost"></dd></div>
+      <div><dt>Client price</dt><dd id="price"></dd></div>
+    </dl>
+    <p class="overlap" id="overlap" role="status"></p>
+    <button class="go" type="button" id="use"></button>
+  </div>
+</main>
+<script src="shared.js"></script>
+<script src="quote-comparison.js"></script>
+</body>
+</html>

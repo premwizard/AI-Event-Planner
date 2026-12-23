@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check quote, Green Fork Kitchen</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="quote-review.css">
+</head>
+<body>
+<a class="skip" href="#fields">Skip to fields</a>
+<header class="bar">
+  <a class="who" href="events.html">Juniper and Vale</a>
+  <nav aria-label="Main"><a href="events.html">Events</a><a aria-disabled="true">Past events</a><a aria-disabled="true">Settings</a></nav>
+</header>
+<div class="crumb"><a href="event-workspace.html">Mehta wedding</a><span>Saturday 17 April, 180 guests</span></div>
+
+<main>
+  <div class="review" data-state="ready">
+    <section class="source" id="source" tabindex="0" aria-label="Original quote, page 1 of 2">
+      <article class="sheet">
+        <header><b data-src="vendor">Green Fork Kitchen</b><span>18 December 2026</span></header>
+        <p>Priya Nair<br>Unit 4, Tanner's Yard</p>
+        <p>Dear Juniper and Vale, thank you for asking us to quote for the Mehta wedding on 17 April. Prices are for 180 guests.</p>
+        <table>
+          <tbody>
+            <tr data-src="line-0"><td>Seasonal dinner, two courses</td><td>180 at 26.00</td><td>4,680.00</td></tr>
+            <tr data-src="line-1"><td>Dessert table</td><td>180 at 3.00</td><td>540.00</td></tr>
+            <tr data-src="line-2"><td>Waiting staff, eight people</td><td></td><td>960.00</td></tr>
+            <tr data-src="line-3"><td>Plates, glassware and cutlery</td><td></td><td>540.00</td></tr>
+            <tr data-src="line-4"><td>Delivery and collection</td><td></td><td>120.00</td></tr>
+            <tr data-src="total"><td><b>Total</b></td><td></td><td><b>6,840.00</b></td></tr>
+          </tbody>
+        </table>
+        <p data-src="deposit">A deposit of 50% holds the date, with the balance due seven days before.</p>
+        <p data-src="ends">This offer stands until 28 December 2026.</p>
+        <p data-src="terms">Final numbers are needed 30 days before the event. Reductions after that are charged in full.</p>
+      </article>
+    </section>
+
+    <form class="fields" id="fields">
+      <h1 class="sr">Check quote</h1>
+      <div class="pair"><label for="vendor">Vendor</label><input class="field" id="vendor" data-for="vendor" value="Green Fork Kitchen"></div>
+      <!-- quote-review.js draws the line items -->
+      <div class="items" id="items"></div>
+      <div class="pair"><label for="total">Quote total</label><input class="field num" id="total" data-for="total" inputmode="decimal" value="6,840"></div>
+      <div class="check" role="status"><span id="verdict"></span></div>
+      <div class="pair blank" id="tax-pair"><label for="tax">Tax</label><input class="field" id="tax" data-for="none" inputmode="decimal" placeholder="Not in the quote" autocomplete="off">
+        <a class="hint" href="event-workspace.html#assistant">Ask Green Fork Kitchen</a></div>
+      <div class="pair"><label for="deposit">Deposit</label><input class="field num" id="deposit" data-for="deposit" inputmode="decimal" value="3,420"></div>
+      <div class="pair"><label for="ends">Offer ends</label><input class="field" id="ends" data-for="ends" type="date" value="2026-12-28"></div>
+      <div class="pair"><label for="terms">Terms</label><textarea class="field" id="terms" data-for="terms">Final numbers 30 days before. Later reductions charged in full.</textarea></div>
+      <div class="result" style="margin:var(--s4) calc(var(--gutter) * -1) 0"><button class="go" type="submit" id="confirm">Confirm quote</button></div>
+    </form>
+  </div>
+
+  <div class="review reading" data-state="loading" aria-busy="true">
+    <section class="source" aria-hidden="true"><article class="sheet"><header><b>Green Fork Kitchen</b></header><i class="ghost" style="margin:40px 0 20px"></i><i class="ghost"></i></article></section>
+    <div class="fields"><h1 class="sr">Check quote</h1><p role="status">Reading the quote. You can leave this page.</p>
+      <div aria-hidden="true"><i class="ghost" style="width:70%"></i><i class="ghost"></i><i class="ghost" style="width:85%"></i><i class="ghost"></i><i class="ghost" style="width:60%"></i></div></div>
+  </div>
+
+  <section class="notice" data-state="upload error">
+    <h1 data-state="upload">Add a quote</h1>
+    <div data-state="error" role="alert" style="display:block">
+      <h1>This PDF is a scan</h1>
+      <p>There is no text in it to read. Paste the words from the quote, or choose another file.</p>
+    </div>
+    <textarea class="drop" aria-label="Quote text" placeholder="Paste the quote here"></textarea>
+    <div><a class="go" href="quote-review.html">Read quote</a><button class="alt" type="button">Choose a PDF</button></div>
+  </section>
+</main>
+<script src="shared.js"></script>
+<script src="quote-review.js"></script>
+</body>
+</html>

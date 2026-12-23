@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Events</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="events.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to events</a>
+<header class="bar">
+  <a class="who" href="events.html">Juniper and Vale</a>
+  <nav aria-label="Main"><a href="events.html" aria-current="page">Events</a><a aria-disabled="true">Past events</a><a aria-disabled="true">Settings</a></nav>
+</header>
+
+<main id="main">
+  <div class="top" data-state="ready loading">
+    <h1><span class="sr">Events, </span>Thursday 24 December</h1>
+    <button class="alt" type="button">New event</button>
+  </div>
+
+  <div class="wall" data-state="ready">
+    <div class="months" aria-hidden="true">
+      <span></span>
+      <div class="lane">
+        <span class="at now" style="--d:0">Today</span><span class="at" style="--d:39">Feb</span>
+        <span class="at" style="--d:67">Mar</span><span class="at" style="--d:98">Apr</span>
+        <span class="at" style="--d:128">May</span><span class="at" style="--d:159">Jun</span>
+      </div>
+    </div>
+
+    <section class="group" aria-labelledby="needs">
+      <h2 id="needs">Needs you</h2>
+      <article class="row">
+        <div class="text">
+          <a class="name" href="event-workspace.html">Okonkwo Reyes wedding</a><span class="facts">Event week, 120 guests</span>
+          <p class="next">Final headcount to the caterer, <span class="late">2 days late</span></p>
+          <a class="go" href="event-workspace.html">Draft the message</a>
+        </div>
+        <div class="lane"><i class="at today"></i><i class="run" style="--d:9"></i><i class="at task over" style="--d:-2"></i><i class="at task" style="--d:4"></i><span class="at day" style="--d:9">2 Jan</span></div>
+        <span class="num">13,440</span>
+      </article>
+      <article class="row">
+        <div class="text">
+          <a class="name" href="event-workspace.html">Mehta wedding</a><span class="facts">Inquiry, 180 guests</span>
+          <p class="next"><a href="quote-comparison.html">Compare 3 catering quotes</a>, one ends 28 Dec</p>
+        </div>
+        <div class="lane"><i class="at today"></i><i class="run soft" style="--d:114"></i><i class="at task over" style="--d:-2"></i><i class="at task" style="--d:4"></i><i class="at task" style="--d:12"></i><span class="at day" style="--d:114">17 Apr</span></div>
+        <span class="num pencil">16,872</span>
+      </article>
+      <article class="row">
+        <div class="text">
+          <a class="name" href="event-workspace.html">Hartley wedding</a><span class="facts">Quoted, 90 guests</span>
+          <p class="next"><a href="event-workspace.html">Follow up on the quote</a>, today</p>
+        </div>
+        <div class="lane"><i class="at today"></i><i class="run soft" style="--d:163"></i><i class="at task" style="--d:0"></i><span class="at day end" style="--d:163">5 Jun</span></div>
+        <span class="num pencil">9,960</span>
+      </article>
+      <article class="row">
+        <div class="text">
+          <a class="name" href="event-workspace.html">Farah wedding</a><span class="facts">Event week, 150 guests</span>
+          <p class="next"><a href="event-workspace.html">Enter what it really cost</a></p>
+        </div>
+        <div class="lane"><i class="at today"></i><span class="at day past end" style="--d:-12">12 Dec</span></div>
+        <span class="num">14,280</span>
+      </article>
+    </section>
+
+    <section class="group" aria-labelledby="fine">
+      <h2 id="fine">On track</h2>
+      <article class="row">
+        <div class="text">
+          <a class="name" href="event-workspace.html">Bauer anniversary</a><span class="facts">Booked, 60 guests</span>
+          <p class="next">Menu tasting, 9 Jan</p>
+        </div>
+        <div class="lane"><i class="at today"></i><i class="run" style="--d:50"></i><i class="at task" style="--d:16"></i><i class="at task" style="--d:36"></i><span class="at day" style="--d:50">12 Feb</span></div>
+        <span class="num">5,400</span>
+      </article>
+      <article class="row">
+        <div class="text">
+          <a class="name" href="event-workspace.html">Castellano wedding</a><span class="facts">Planning, 140 guests</span>
+          <p class="next">Pay the florist deposit, 15 Jan</p>
+        </div>
+        <div class="lane"><i class="at today"></i><i class="run" style="--d:86"></i><i class="at task" style="--d:22"></i><i class="at task" style="--d:41"></i><i class="at task" style="--d:55"></i><i class="at task" style="--d:72"></i><span class="at day" style="--d:86">20 Mar</span></div>
+        <span class="num">14,880</span>
+      </article>
+      <article class="row">
+        <div class="text">
+          <a class="name" href="event-workspace.html">Lindgren wedding</a><span class="facts">Booked, 110 guests</span>
+          <p class="next">Choose a photographer, 1 Feb</p>
+        </div>
+        <div class="lane"><i class="at today"></i><i class="run" style="--d:149"></i><i class="at task" style="--d:39"></i><i class="at task" style="--d:80"></i><span class="at day" style="--d:149">22 May</span></div>
+        <span class="num">11,760</span>
+      </article>
+    </section>
+  </div>
+
+  <div class="wall" data-state="loading" aria-busy="true">
+    <p class="sr" role="status">Loading events</p>
+    <section class="group" aria-hidden="true">
+      <div class="row"><div class="text"><i class="ghost" style="width:200px;margin:8px 0"></i><i class="ghost" style="width:260px"></i></div><div class="lane"><i class="at today"></i></div><i class="ghost"></i></div>
+      <div class="row"><div class="text"><i class="ghost" style="width:150px;margin:8px 0"></i><i class="ghost" style="width:230px"></i></div><div class="lane"><i class="at today"></i></div><i class="ghost"></i></div>
+      <div class="row"><div class="text"><i class="ghost" style="width:180px;margin:8px 0"></i><i class="ghost" style="width:210px"></i></div><div class="lane"><i class="at today"></i></div><i class="ghost"></i></div>
+    </section>
+  </div>
+
+  <section class="notice" data-state="empty">
+    <h1>Which day comes first?</h1>
+    <p>Add an event, or bring in past events so the first price has something to go on.</p>
+    <div><button class="go" type="button">Add an event</button><button class="alt" type="button">Import past events</button></div>
+  </section>
+
+  <section class="notice" data-state="error" role="alert">
+    <h1>Events did not load</h1>
+    <p>Nothing has been lost. Check your connection, then try again.</p>
+    <div><a class="go" href="events.html">Try again</a></div>
+  </section>
+</main>
+<script src="shared.js"></script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mehta wedding, quote 1, Juniper and Vale</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="client-quote-print.css">
+</head>
+<body>
+<div class="tools">
+  <a class="plain" href="price-builder.html">Back to price</a>
+  <button class="go" type="button" id="print">Print or save PDF</button>
+</div>
+<!-- Client-facing. Never add vendor costs, markup, per-service prices or internal notes here -->
+<main class="page">
+  <div class="from"><strong>Juniper and Vale</strong><span>Quote 1, 24 December 2026</span></div>
+  <div class="for">
+    <p class="date">17 April 2027</p>
+    <h1>Mehta wedding</h1>
+    <p>For Anika and Rohan Mehta, 180 guests</p>
+  </div>
+  <ul class="services">
+    <li data-service="venue"><b>Venue</b><span>The Orchard House, hall and walled garden</span></li>
+    <li data-service="catering"><b>Catering</b><span>Dinner for 180, with serving staff and tableware</span></li>
+    <li data-service="photography"><b>Photography</b><span>Ceremony, portraits and reception</span></li>
+    <li data-service="music" hidden><b>Music</b><span>Ceremony and reception</span></li>
+  </ul>
+  <dl class="sum">
+    <div id="fee-line" hidden><dt>Planning fee, included below</dt><dd class="num" id="fee"></dd></div>
+    <div class="final"><dt>Total</dt><dd id="price">16,872</dd></div>
+  </dl>
+</main>
+<script src="shared.js"></script>
+<script>
+  // The price builder passes only what a client may see: services, final price and a visible fee.
+  const quote = new URLSearchParams(location.search);
+  if (quote.has("price")) document.getElementById("price").textContent = money(Number(quote.get("price")));
+  if (quote.has("services")) {
+    const wanted = quote.get("services").split(",");
+    for (const line of document.querySelectorAll("[data-service]")) line.hidden = !wanted.includes(line.dataset.service);
+  }
+  if (quote.has("fee")) {
+    document.getElementById("fee-line").hidden = false;
+    document.getElementById("fee").textContent = money(Number(quote.get("fee")));
+  }
+  document.getElementById("print").addEventListener("click", () => print());
+</script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/button";
+import { fieldMessage, messageFor } from "@/lib/api-error";
+import { CATEGORIES, CATEGORY_NAMES, type Category } from "@/lib/event-names";
+import { isRedirecting } from "@/lib/query";
+import { useMoney } from "@/lib/use-money";
+import {
+  checkCompletion,
+  startDraft,
+  typeCost,
+  type CompletionDraft,
+  type CompletionProblems,
+  type CostKey,
+} from "./completion-draft";
+import { CostRow } from "./cost-row";
+import { useCompleteEvent, type EventRecord, type Price } from "./event-api";
+
+interface CompletionFormProps {
+  event: EventRecord;
+  /** Undefined when it did not load. Every number can still be typed. */
+  price: Price | undefined;
+  onClose: () => void;
+  onCompleted: () => void;
+}
+
+export function CompletionForm({ event, price, onClose, onCompleted }: CompletionFormProps) {
+  const { format } = useMoney();
+  const needed = event.needed_categories;
+  const [draft, setDraft] = useState<CompletionDraft>(() => startDraft(needed, price, format));
+  const [checked, setChecked] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const complete = useCompleteEvent(event.id);
+
+  const rows = CATEGORIES.filter((category) => draft[category]);
+  const unplanned = CATEGORIES.filter((category) => !draft[category]);
+  const hasSuggestions = Object.values(draft).some((cost) => cost.suggested);
+  const { problems } = checkCompletion(draft, needed);
+
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>("h2")?.focus();
+  }, []);
+
+  function focusOn(selector: string) {
+    form.current?.querySelector<HTMLElement>(selector)?.focus();
+  }
+
+  function type(key: CostKey, text: string) {
+    setDraft((now) => ({ ...now, [key]: typeCost(now[key], text) }));
+  }
+
+  function confirm(key: CostKey) {
+    setDraft((now) => ({ ...now, [key]: { text: now[key]?.text ?? "", suggested: false } }));
+    // The pressed button goes away, and this field is the thing it was about.
+    focusOn(`[name="${key}"]`);
+  }
+
+  function addRow(category: Category) {
+    setDraft((now) => ({ ...now, [category]: { text: "", suggested: false } }));
+  }
+
+  function handleSubmit(submitted: FormEvent) {
+    submitted.preventDefault();
+    if (complete.isPending) return;
+    setChecked(true);
+    const result = checkCompletion(draft, needed);
+    if (result.body) return complete.mutate(result.body, { onSuccess: onCompleted });
+    focusOn(`[name="${firstProblem(result.problems)}"]`);
+  }
+
+  const problemWith = (key: CostKey) =>
+    (checked ? problems[key] : undefined) ??
+    fieldMessage(complete.error, key === "charged" ? "charged_amount" : `costs.${key}`);
+  const showError = complete.isError && !complete.isPending && !isRedirecting(complete.error);
+
+  return (
+    <form ref={form} noValidate onSubmit={handleSubmit} className="mt-s6 max-w-[46rem]">
+      <h2 tabIndex={-1} className="outline-none">What did it cost?</h2>
+      {hasSuggestions && (
+        <p className="mt-2 text-pencil">
+          <span className="pencil">Dotted</span> amounts are suggestions from your price. Confirm each
+          one, or type the real amount.
+        </p>
+      )}
+      <div className="mt-4 border-t-2 border-ink">
+        {rows.map((category) => (
+          <CostRow
+            key={category}
+            name={category}
+            label={CATEGORY_NAMES[category]}
+            fieldLabel={`${CATEGORY_NAMES[category]} cost`}
+            cost={draft[category]}
+            problem={problemWith(category)}
+            onType={(text) => type(category, text)}
+            onConfirm={() => confirm(category)}
+            // Only a row the planner has just added starts out empty and unplanned.
+            autoFocus={!needed.includes(category)}
+          />
+        ))}
+        {unplanned.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-4 border-b border-rule py-2">
+            <span className="text-pencil">Also paid for</span>
+            {unplanned.map((category) => (
+              <Button key={category} look="plain" onClick={() => addRow(category)}>
+                {CATEGORY_NAMES[category]}
+              </Button>
+            ))}
+          </div>
+        )}
+        <div className="mt-6 border-t-2 border-ink">
+          <CostRow
+            name="charged"
+            label="Charged to the client"
+            fieldLabel="Charged to the client"
+            cost={draft.charged}
+            problem={problemWith("charged")}
+            onType={(text) => type("charged", text)}
+            onConfirm={() => confirm("charged")}
+          />
+        </div>
+      </div>
+      <p className="mt-4">
+        Your next prices learn from these numbers. You can correct them later under Past events.
+      </p>
+      {showError && <p role="alert" className="mt-3 font-bold text-late">{messageFor(complete.error)}</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-4">
+        <Button type="submit" look="go" busy={complete.isPending && "Saving"}>Complete event</Button>
+        <Button look="plain" onClick={onClose}>Not yet</Button>
+      </div>
+    </form>
+  );
+}
+
+/** In the order of the screen, where the charge comes last. */
+function firstProblem(problems: CompletionProblems): CostKey {
+  return CATEGORIES.find((category) => problems[category]) ?? "charged";
+}
