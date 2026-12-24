@@ -48,6 +48,25 @@ test("every screen is accessible and fits", async ({ page }) => {
   await page.waitForURL("**/quotes/*/print*");
   await expect(page.getByText("Asha Events").first()).toBeVisible();
   await check(page, "quote");
+  await page.goto(`${eventPage}/quotes`);
+  await expect(page.getByText(/No venue quotes to compare yet/)).toBeVisible();
+  await check(page, "quotes-empty");
+  for (const [name, price] of [["Green Fork", "285,000.00"], ["Saffron", "310,000.00"]]) {
+    await page.goto(`${eventPage}/quotes/new`);
+    await page.getByLabel("Quote text").fill(`${name}\nDinner ${price}\nTotal ${price}\nDeposit 50%`);
+    if (name === "Saffron") await check(page, "quote-new");
+    await page.getByRole("button", { name: "Read quote" }).click();
+    await expect(page.getByRole("heading", { name: "Check quote" })).toBeVisible();
+    await page.getByLabel("Quote total").focus();
+    await check(page, "quote-review");
+    await page.getByRole("button", { name: "Confirm quote" }).click();
+    await expect(page.getByRole("checkbox", { name: new RegExp(name ?? "") })).toBeVisible();
+  }
+  await page.getByRole("checkbox", { name: /Saffron/ }).check();
+  await check(page, "quote-comparison");
+  await page.goto(`${eventPage}/quotes/type`);
+  await page.getByRole("button", { name: "Confirm quote" }).click();
+  await check(page, "quote-type-problems");
   await page.goto(`${eventPage}#complete`);
   await expect(page.getByRole("heading", { name: "What did it cost?" })).toBeVisible();
   await check(page, "complete");

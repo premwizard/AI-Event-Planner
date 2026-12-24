@@ -62,6 +62,10 @@ class PriceLineDetail(PriceLineOut):
     # Catering only.
     per_guest: TwoPlaces | None
     evidence: list[EvidenceOut]
+    # The middle of the past events, also when another amount is used.
+    past_amount: TwoPlaces | None
+    # Who was chosen for this. Never part of a saved quote.
+    vendors: list[str]
 
 
 class SimilarEventOut(BaseModel):
@@ -97,11 +101,16 @@ class PriceOut(PriceBreakdown):
     similar_events: list[SimilarEventOut]
 
     @classmethod
-    def from_result(cls, charge: Event | PriceUpdate, result: PriceResult) -> "PriceOut":
+    def from_result(
+        cls, charge: Event | PriceUpdate, result: PriceResult, vendors: dict[Category, list[str]]
+    ) -> "PriceOut":
         """The charge is the event's saved one, or the one being tried in a preview."""
         return cls(
             **PriceBreakdown.model_validate(result).model_dump(exclude={"lines"}),
-            lines=[PriceLineDetail.model_validate(line) for line in result.lines],
+            lines=[
+                PriceLineDetail(**vars(line) | {"vendors": vendors.get(line.category, [])})
+                for line in result.lines
+            ],
             complete=result.complete,
             missing=result.missing,
             known_cost=result.known_cost,

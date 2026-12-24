@@ -1,0 +1,38 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/button";
+import { Dialog } from "@/components/dialog";
+import { messageFor } from "@/lib/api-error";
+
+interface RemoveButtonProps {
+  title: string;
+  description: string;
+  pending: boolean;
+  error: unknown;
+  onRemove: () => void;
+}
+
+/** Asks once, because the uploaded file goes too and cannot be brought back. */
+export function RemoveButton({ title, description, pending, error, onRemove }: RemoveButtonProps) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button look="plain" className="ml-auto" onClick={() => setAsking(true)}>Remove</Button>
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={title}
+        description={description}
+        actions={
+          <>
+            <Button look="go" busy={pending && "Removing"} onClick={onRemove}>Remove</Button>
+            <Button look="plain" onClick={() => setAsking(false)}>Keep it</Button>
+          </>
+        }
+      >
+        {Boolean(error) && <p role="alert" className="font-bold text-late">{messageFor(error)}</p>}
+      </Dialog>
+    </>
+  );
+}

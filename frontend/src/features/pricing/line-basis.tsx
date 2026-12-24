@@ -79,7 +79,13 @@ function Source({ line, evidence }: Pick<LineBasisProps, "line" | "evidence">) {
     case "override":
       return <p>Your number</p>;
     case "selected_quote":
-      return <><p>Chosen quote</p>{evidence}</>;
+      return (
+        <>
+          <p>Chosen quote</p>
+          <p className="[overflow-wrap:anywhere]">{line.vendors.join(", ")}</p>
+          {evidence}
+        </>
+      );
     case "missing":
       return <p>No past events to go on</p>;
     case "past_events":

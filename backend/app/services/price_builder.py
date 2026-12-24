@@ -10,10 +10,12 @@ from app.core.errors import AppError
 from app.models.client_quote import PriceOverride
 from app.models.enums import Category, Stage
 from app.models.event import Event
+from app.models.vendor_quote import VendorQuote
 from app.models.workspace import Workspace
 from app.schemas.pricing import PriceUpdate
 from app.services.events import get_event
 from app.services.pricing import PastEvent, PriceInput, PriceResult, suggest_price
+from app.services.quote_checks import category_totals
 from app.services.stages import check_active
 from app.services.workspaces import check_charge
 
@@ -42,9 +44,35 @@ async def find_past_events(session: AsyncSession, event: Event) -> list[Event]:
     return list(await session.scalars(query))
 
 
+async def _selected_quotes(session: AsyncSession, event: Event) -> list[VendorQuote]:
+    query = (
+        select(VendorQuote)
+        .where(
+            VendorQuote.workspace_id == event.workspace_id,
+            VendorQuote.event_id == event.id,
+            VendorQuote.selected,
+        )
+        .order_by(VendorQuote.created_at, VendorQuote.id)
+    )
+    return list(await session.scalars(query))
+
+
 async def selected_quote_totals(session: AsyncSession, event: Event) -> dict[Category, Decimal]:
-    """Totals of the chosen vendor quotes. Empty until vendor quotes exist."""
-    return {}
+    """What the chosen vendors cost per category, tax included."""
+    totals: dict[Category, Decimal] = {}
+    for quote in await _selected_quotes(session, event):
+        for category, amount in category_totals(quote).items():
+            totals[category] = totals.get(category, Decimal(0)) + amount
+    return totals
+
+
+async def selected_vendors(session: AsyncSession, event: Event) -> dict[Category, list[str]]:
+    """The names behind those totals, for the planner's own screens."""
+    vendors: dict[Category, list[str]] = {}
+    for quote in await _selected_quotes(session, event):
+        for category in category_totals(quote):
+            vendors.setdefault(category, []).append(quote.vendor_name)
+    return vendors
 
 
 async def _saved_overrides(session: AsyncSession, event: Event) -> dict[Category, Decimal]:
@@ -136,12 +164,12 @@ def _check_update(event: Event, data: PriceUpdate) -> None:
 
 async def preview_price(
     session: AsyncSession, workspace: Workspace, event_id: uuid.UUID, data: PriceUpdate
-) -> PriceResult:
+) -> tuple[Event, PriceResult]:
     """What saving would give. Runs while the planner types, so it takes no lock."""
     event = await get_event(session, workspace.id, event_id)
     _check_update(event, data)
     # The event is left as it is: changing it here would send an update to the database.
-    return await _calculate(session, workspace, event, data, data.overrides)
+    return event, await _calculate(session, workspace, event, data, data.overrides)
 
 
 async def save_price(

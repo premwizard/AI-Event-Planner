@@ -33,6 +33,11 @@
   box-decoration-break: clone;
 }
 
+/* Not included. The lines run behind the words that say so. */
+@utility hatched {
+  background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--rule) 7px 8px);
+}
+
 @utility underlined {
   text-decoration: underline 1px;
   text-underline-offset: 3px;

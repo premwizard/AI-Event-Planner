@@ -1,6 +1,10 @@
+import atexit
 import secrets
+import shutil
+import tempfile
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +25,10 @@ from app.models.workspace import Workspace
 from app.services.accounts import hash_token
 from tests.database_guard import require_test_database
 from tests.factories import create_event, event_data
+
+# One folder per run, so that runs side by side leave each other alone.
+TEST_FILES = Path(tempfile.mkdtemp(prefix="event-planner-test-"))
+atexit.register(shutil.rmtree, TEST_FILES, ignore_errors=True)
 
 
 def pytest_asyncio_loop_factories(config, item):
@@ -79,6 +87,7 @@ def make_settings(database_url: str) -> Settings:
         _env_file=None,
         database_url=database_url,
         cors_origins=["http://allowed.test"],
+        storage_folder=TEST_FILES,
     )
 
 

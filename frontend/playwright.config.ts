@@ -26,7 +26,7 @@ export default defineConfig({
     { name: "phone", use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
   ],
   webServer: {
-    command: "node scripts/demo/start.mjs --built",
+    command: "node scripts/demo/start.mjs --built --sample-ai",
     url: `${webUrl}/sign-in`,
     // A demo that is already running is used as it is.
     reuseExistingServer: true,

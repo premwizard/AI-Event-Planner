@@ -1,7 +1,8 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, StringConstraints, field_validator
+from pydantic import Field, SecretStr, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # An empty line in an env file must stop startup, not surface later as a strange failure.
@@ -24,6 +25,17 @@ class Settings(BaseSettings):
     db_pool_timeout_seconds: float = Field(5, gt=0)
     # Postgres treats zero as "no limit", which would defeat the purpose.
     statement_timeout_ms: int = Field(5000, gt=0)
+
+    # Uploaded files. Outside the source tree, so they cannot end up in git.
+    storage_folder: Path = Path.home() / ".event-planner" / "files"
+    uploads_per_hour: int = Field(20, ge=1)
+
+    # Both empty means that quotes are typed in by hand. Written as provider:model.
+    ai_model: str = ""
+    ai_api_key: SecretStr = SecretStr("")
+    ai_timeout_seconds: float = Field(90, gt=0)
+    # Documents read at the same time by one worker.
+    worker_jobs: int = Field(2, ge=1)
 
     @field_validator("database_url")
     @classmethod

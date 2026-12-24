@@ -68,6 +68,7 @@ class PriceLine:
     low_confidence: bool
     per_guest: Decimal | None  # catering only
     evidence: list[Evidence]  # oldest first, also when the planner's number or a quote won
+    past_amount: Decimal | None  # the middle of the past events, whichever amount won
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,7 @@ def _price_line(category: Category, data: PriceInput, events: list[PastEvent]) -
         basis, amount = Basis.PAST_EVENTS, median(amounts)
         low, high = min(amounts), max(amounts)
     else:
-        return PriceLine(category, None, None, None, Basis.MISSING, 0, False, None, [])
+        return PriceLine(category, None, None, None, Basis.MISSING, 0, False, None, [], None)
 
     return PriceLine(
         category=category,
@@ -171,6 +172,7 @@ def _price_line(category: Category, data: PriceInput, events: list[PastEvent]) -
         if category == Category.CATERING
         else None,
         evidence=[_evidence(category, data, event) for event in used],
+        past_amount=money(median(amounts)) if amounts else None,
     )
 
 

@@ -7,6 +7,8 @@ import { CONTROL, describeControl, FieldFrame, type FieldProps } from "./field";
 export interface SelectOption {
   value: string;
   label: string;
+  /** Options that follow each other with the same group stand under its name. */
+  group?: string;
 }
 
 interface SelectFieldProps extends FieldProps, Omit<ComponentProps<"select">, "id" | "children"> {
@@ -41,11 +43,13 @@ export function SelectField({
               {placeholder}
             </option>
           )}
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          {inGroups(options).map(({ group, options: some }) =>
+            group ? (
+              <optgroup key={group} label={group}>{some.map(toOption)}</optgroup>
+            ) : (
+              some.map(toOption)
+            ),
+          )}
         </select>
         <span
           aria-hidden="true"
@@ -54,4 +58,18 @@ export function SelectField({
       </span>
     </FieldFrame>
   );
+}
+
+const toOption = ({ value, label }: SelectOption) => (
+  <option key={value} value={value}>{label}</option>
+);
+
+function inGroups(options: SelectOption[]) {
+  const groups: { group: string | undefined; options: SelectOption[] }[] = [];
+  for (const option of options) {
+    const last = groups.at(-1);
+    if (last && last.group === option.group) last.options.push(option);
+    else groups.push({ group: option.group, options: [option] });
+  }
+  return groups;
 }

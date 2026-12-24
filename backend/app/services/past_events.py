@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.pagination import decode_date_cursor, encode_date_cursor, read_page
+from app.jobs.queue import enqueue_file_deletion
 from app.models.client_quote import ClientQuote
+from app.models.document import Document
 from app.models.enums import Category, Stage
 from app.models.event import Event, EventCost
 from app.models.workspace import Workspace
@@ -114,7 +116,11 @@ async def delete_past_event(
     if await session.scalar(quotes.limit(1)):
         message = "This event has saved client quotes, so it cannot be deleted"
         raise AppError(409, "past_event_in_use", message)
-    # The database deletes its tasks and typed amounts with it.
+    files = select(Document.storage_key).where(
+        Document.workspace_id == workspace_id, Document.event_id == event.id
+    )
+    await enqueue_file_deletion(session, list(await session.scalars(files)))
+    # The database deletes everything that belongs to the event with it.
     await session.delete(event)
     await session.commit()
 

@@ -36,3 +36,72 @@ class ChargeKind(StrEnum):
     MARKUP = "markup"
     FLAT_FEE = "flat_fee"
     PERCENT_FEE = "percent_fee"
+
+
+class DocumentKind(StrEnum):
+    QUOTE = "quote"
+    CONTRACT = "contract"
+    NOTE = "note"
+
+
+class DocumentStatus(StrEnum):
+    QUEUED = "queued"
+    READING = "reading"
+    READY = "ready"
+    FAILED = "failed"
+
+
+class QuoteStatus(StrEnum):
+    DRAFT = "draft"
+    CONFIRMED = "confirmed"
+
+
+class TaxIncluded(StrEnum):
+    """Whether the lines of a vendor quote already contain the vendor's tax."""
+
+    YES = "yes"
+    NO = "no"
+    UNKNOWN = "unknown"
+
+
+class Service(StrEnum):
+    """What one line of a vendor quote pays for, so that quotes can be compared line by line."""
+
+    HIRE = "hire"
+    FURNITURE = "furniture"
+    FOOD = "food"
+    DESSERTS = "desserts"
+    DRINKS = "drinks"
+    STAFF = "staff"
+    TABLEWARE = "tableware"
+    PHOTOS = "photos"
+    VIDEO = "video"
+    ALBUMS = "albums"
+    FLOWERS = "flowers"
+    LIGHTING = "lighting"
+    STYLING = "styling"
+    PERFORMANCE = "performance"
+    SOUND = "sound"
+    DELIVERY = "delivery"
+    OTHER = "other"
+
+
+# Any category can also have delivery and other lines.
+SERVICES = {
+    Category.VENUE: (Service.HIRE, Service.FURNITURE, Service.STAFF),
+    Category.CATERING: (
+        Service.FOOD,
+        Service.DESSERTS,
+        Service.DRINKS,
+        Service.STAFF,
+        Service.TABLEWARE,
+    ),
+    Category.PHOTOGRAPHY: (Service.PHOTOS, Service.VIDEO, Service.ALBUMS),
+    Category.DECOR: (Service.FLOWERS, Service.LIGHTING, Service.STYLING, Service.FURNITURE),
+    Category.MUSIC: (Service.PERFORMANCE, Service.SOUND, Service.LIGHTING),
+    Category.OTHER: (),
+}
+
+
+def services_of(category: Category) -> tuple[Service, ...]:
+    return (*SERVICES[category], Service.DELIVERY, Service.OTHER)

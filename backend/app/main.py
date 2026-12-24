@@ -9,11 +9,27 @@ from app.core.database import create_engine, create_session_factory
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.settings import Settings, get_settings
-from app.routers import accounts, events, health, overview, past_events, pricing, tasks, workspaces
+from app.routers import (
+    accounts,
+    documents,
+    events,
+    health,
+    overview,
+    past_events,
+    pricing,
+    tasks,
+    vendor_quotes,
+    workspaces,
+)
 from app.services.csv_import import MAX_BYTES
+from app.services.documents import LIMITS
+from app.services.storage import FolderStorage
 
 # Paths that take more than the default. Each key is a pattern for the whole path.
-BODY_LIMITS = {"/past-events/import": MAX_BYTES + MULTIPART_OVERHEAD}
+BODY_LIMITS = {
+    "/past-events/import": MAX_BYTES + MULTIPART_OVERHEAD,
+    "/events/[^/]+/documents": LIMITS.max_bytes + MULTIPART_OVERHEAD,
+}
 
 
 @asynccontextmanager
@@ -30,6 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = create_engine(settings)
     app.state.sessions = create_session_factory(app.state.engine, settings)
+
+    app.state.storage = FolderStorage(settings.storage_folder)
 
     register_error_handlers(app)
     app.add_exception_handler(LoginRequired, handle_login_required)
@@ -54,4 +72,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(past_events.router)
     app.include_router(pricing.router)
+    app.include_router(documents.router)
+    app.include_router(vendor_quotes.router)
     return app

@@ -6,6 +6,7 @@ import { Figure } from "@/components/figure";
 import { LoadingLines } from "@/components/loading-lines";
 import { TextLink } from "@/components/text-link";
 import { pricePath } from "@/features/events/event-queries";
+import { quotesPath } from "@/features/quotes/quote-api";
 import { messageFor } from "@/lib/api-error";
 import { classNames } from "@/lib/class-names";
 import { CATEGORIES, CATEGORY_NAMES } from "@/lib/event-names";
@@ -22,7 +23,10 @@ export function PriceLedger({ event, closed }: { event: EventRecord; closed: boo
   const { data: price, error, refetch, isFetching } = usePriceQuery(event.id);
   return (
     <section aria-labelledby="money">
-      <h2 id="money">Vendors and budget</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="money">Vendors and budget</h2>
+        {!closed && <TextLink look="plain" className="-my-2" href={quotesPath(event.id)}>Vendor quotes</TextLink>}
+      </div>
       {price ? (
         <PriceLines price={price} eventId={event.id} closed={closed} />
       ) : error && !isRedirecting(error) ? (
@@ -49,7 +53,7 @@ function PriceLines({ price, eventId, closed }: { price: Price; eventId: string;
   return (
     <dl className="mt-4 border-t-2 border-ink">
       {price.lines.map((line) => (
-        <Line key={line.category} name={CATEGORY_NAMES[line.category]} words={<Source line={line} />}>
+        <Line key={line.category} name={CATEGORY_NAMES[line.category]} words={<Source line={line} eventId={eventId} />}>
           {line.amount === null ? (
             <NoPrice />
           ) : (
@@ -126,9 +130,15 @@ function Line({ name, words, children }: { name: string; words?: ReactNode; chil
   );
 }
 
-function Source({ line }: { line: Price["lines"][number] }) {
+function Source({ line, eventId }: { line: Price["lines"][number]; eventId: string }) {
   if (line.basis === "override") return "Your number";
-  if (line.basis === "selected_quote") return "Chosen quote";
+  if (line.basis === "selected_quote") {
+    return (
+      <TextLink href={quotesPath(eventId, line.category)} className="[overflow-wrap:anywhere]">
+        {line.vendors.join(", ")}
+      </TextLink>
+    );
+  }
   if (line.basis === "missing") return "Nothing to go on";
   if (!line.low_confidence) return `Middle of ${pastEventCount(line.match_count)}`;
   return (

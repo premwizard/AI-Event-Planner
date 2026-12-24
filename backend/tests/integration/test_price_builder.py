@@ -45,6 +45,8 @@ async def test_price_from_past_events(planner_client, session, event):
                 "match_count": 1,
                 "low_confidence": True,
                 "per_guest": per_guest,
+                "past_amount": amount,
+                "vendors": [],
                 "evidence": [
                     {
                         "event_id": str(past.id),

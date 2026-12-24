@@ -20,7 +20,8 @@ router = APIRouter(tags=["pricing"])
 @router.get("/events/{event_id}/price", response_model=PriceOut)
 async def read_price(event_id: uuid.UUID, workspace: CurrentWorkspace, session: Session):
     event, result = await price_builder.read_price(session, workspace, event_id)
-    return PriceOut.from_result(event, result)
+    vendors = await price_builder.selected_vendors(session, event)
+    return PriceOut.from_result(event, result, vendors)
 
 
 @router.put("/events/{event_id}/price", response_model=PriceOut)
@@ -28,15 +29,17 @@ async def replace_price(
     event_id: uuid.UUID, data: PriceUpdate, workspace: CurrentWorkspace, session: Session
 ):
     event, result = await price_builder.save_price(session, workspace, event_id, data)
-    return PriceOut.from_result(event, result)
+    vendors = await price_builder.selected_vendors(session, event)
+    return PriceOut.from_result(event, result, vendors)
 
 
 @router.post("/events/{event_id}/price/preview", response_model=PriceOut)
 async def preview_price(
     event_id: uuid.UUID, data: PriceUpdate, workspace: CurrentWorkspace, session: Session
 ):
-    result = await price_builder.preview_price(session, workspace, event_id, data)
-    return PriceOut.from_result(data, result)
+    event, result = await price_builder.preview_price(session, workspace, event_id, data)
+    vendors = await price_builder.selected_vendors(session, event)
+    return PriceOut.from_result(data, result, vendors)
 
 
 @router.post("/events/{event_id}/client-quotes", status_code=201, response_model=ClientQuoteOut)

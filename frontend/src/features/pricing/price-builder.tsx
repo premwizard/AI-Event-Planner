@@ -193,6 +193,8 @@ const emptyLine = (category: Category): PriceLineDetail => ({
   low_confidence: false,
   per_guest: null,
   evidence: [],
+  past_amount: null,
+  vendors: [],
 });
 
 /** Facts about the past events that the lines and the total both need. */

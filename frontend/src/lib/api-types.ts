@@ -384,6 +384,167 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events/{event_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read List */
+        get: operations["read_list_events__event_id__documents_get"];
+        put?: never;
+        /**
+         * Upload
+         * @description Takes a PDF or a text file. Pasted text is sent as a text file.
+         */
+        post: operations["upload_events__event_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read One */
+        get: operations["read_one_documents__document_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete */
+        delete: operations["delete_documents__document_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Pages */
+        get: operations["read_pages_documents__document_id__pages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download */
+        get: operations["download_documents__document_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry */
+        post: operations["retry_documents__document_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events/{event_id}/vendor-quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read List */
+        get: operations["read_list_events__event_id__vendor_quotes_get"];
+        put?: never;
+        /** Create */
+        post: operations["create_events__event_id__vendor_quotes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events/{event_id}/quote-comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare */
+        get: operations["compare_events__event_id__quote_comparison_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-quotes/{quote_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read One */
+        get: operations["read_one_vendor_quotes__quote_id__get"];
+        /** Replace */
+        put: operations["replace_vendor_quotes__quote_id__put"];
+        post?: never;
+        /** Delete */
+        delete: operations["delete_vendor_quotes__quote_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendor-quotes/{quote_id}/selected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose */
+        put: operations["choose_vendor_quotes__quote_id__selected_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -401,6 +562,16 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** Body_upload_events__event_id__documents_post */
+        Body_upload_events__event_id__documents_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** @default quote */
+            kind?: components["schemas"]["DocumentKind"];
         };
         /**
          * Category
@@ -496,6 +667,98 @@ export interface components {
              */
             created_at: string;
         };
+        /** ComparedQuote */
+        ComparedQuote: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vendor Name */
+            vendor_name: string;
+            /** Selected */
+            selected: boolean;
+            /** Total */
+            total: string;
+            /** Category Amount */
+            category_amount: string;
+            /** Per Guest */
+            per_guest: string;
+            /** Past Difference */
+            past_difference: string | null;
+            tax_included: components["schemas"]["TaxIncluded"];
+            /** Tax Amount */
+            tax_amount: string | null;
+            /** Deposit */
+            deposit: string | null;
+            /** Deposit Percent */
+            deposit_percent: number | null;
+            /** Expires On */
+            expires_on: string | null;
+            /** Days Left */
+            days_left: number | null;
+            /** Terms */
+            terms: string;
+            /** Services */
+            services: {
+                [key: string]: string;
+            };
+        };
+        /** DocumentFailure */
+        DocumentFailure: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * DocumentKind
+         * @enum {string}
+         */
+        DocumentKind: "quote" | "contract" | "note";
+        /** DocumentOut */
+        DocumentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            kind: components["schemas"]["DocumentKind"];
+            /** Filename */
+            filename: string;
+            /** Content Type */
+            content_type: string;
+            /** Size */
+            size: number;
+            status: components["schemas"]["DocumentStatus"];
+            failure: components["schemas"]["DocumentFailure"] | null;
+            /** Page Count */
+            page_count: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Quote Id */
+            quote_id: string | null;
+        };
+        /** DocumentPageOut */
+        DocumentPageOut: {
+            /** Number */
+            number: number;
+            /** Text */
+            text: string;
+        };
+        /**
+         * DocumentStatus
+         * @enum {string}
+         */
+        DocumentStatus: "queued" | "reading" | "ready" | "failed";
         /** EventCompletion */
         EventCompletion: {
             /** Charged Amount */
@@ -705,6 +968,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[DocumentOut] */
+        Page_DocumentOut_: {
+            /** Items */
+            items: components["schemas"]["DocumentOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[EventOut] */
         Page_EventOut_: {
             /** Items */
@@ -730,6 +1000,13 @@ export interface components {
         Page_TaskOut_: {
             /** Items */
             items: components["schemas"]["TaskOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[VendorQuoteSummary] */
+        Page_VendorQuoteSummary_: {
+            /** Items */
+            items: components["schemas"]["VendorQuoteSummary"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -816,6 +1093,10 @@ export interface components {
             per_guest: string | null;
             /** Evidence */
             evidence: components["schemas"]["EvidenceOut"][];
+            /** Past Amount */
+            past_amount: string | null;
+            /** Vendors */
+            vendors: string[];
         };
         /** PriceLineOut */
         PriceLineOut: {
@@ -882,6 +1163,37 @@ export interface components {
                 [key: string]: number | string;
             };
         };
+        /** ProblemOut */
+        ProblemOut: {
+            /** Code */
+            code: string;
+            /** Field */
+            field: string;
+            /** Message */
+            message: string;
+            /** Blocking */
+            blocking: boolean;
+        };
+        /** QuoteComparison */
+        QuoteComparison: {
+            category: components["schemas"]["Category"];
+            /** Guest Count */
+            guest_count: number;
+            /** Services */
+            services: components["schemas"]["Service"][];
+            /** Past Amount */
+            past_amount: string | null;
+            /** Past Per Guest */
+            past_per_guest: string | null;
+            /** Past Count */
+            past_count: number;
+            /** Quotes */
+            quotes: components["schemas"]["ComparedQuote"][];
+            /** Paid Twice */
+            paid_twice: components["schemas"]["Service"][];
+            /** Drafts */
+            drafts: number;
+        };
         /**
          * QuoteSnapshot
          * @description Everything a saved quote shows, copied so that later edits cannot change it.
@@ -922,6 +1234,22 @@ export interface components {
             /** Similar Events */
             similar_events: components["schemas"]["SimilarEventOut"][];
         };
+        /**
+         * QuoteStatus
+         * @enum {string}
+         */
+        QuoteStatus: "draft" | "confirmed";
+        /** Selection */
+        Selection: {
+            /** Selected */
+            selected: boolean;
+        };
+        /**
+         * Service
+         * @description What one line of a vendor quote pays for, so that quotes can be compared line by line.
+         * @enum {string}
+         */
+        Service: "hire" | "furniture" | "food" | "desserts" | "drinks" | "staff" | "tableware" | "photos" | "video" | "albums" | "flowers" | "lighting" | "styling" | "performance" | "sound" | "delivery" | "other";
         /** SignIn */
         SignIn: {
             /** Email */
@@ -963,6 +1291,15 @@ export interface components {
              * Format: date
              */
             event_date: string;
+        };
+        /** SourceOut */
+        SourceOut: {
+            /** Page */
+            page: number;
+            /** Words */
+            words: string;
+            /** Verified */
+            verified: boolean;
         };
         /**
          * Stage
@@ -1028,6 +1365,12 @@ export interface components {
             /** Done */
             done?: boolean;
         };
+        /**
+         * TaxIncluded
+         * @description Whether the lines of a vendor quote already contain the vendor's tax.
+         * @enum {string}
+         */
+        TaxIncluded: "yes" | "no" | "unknown";
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1040,6 +1383,196 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VendorQuoteCreate */
+        VendorQuoteCreate: {
+            /**
+             * Vendor Name
+             * @default
+             */
+            vendor_name?: string;
+            /** Total */
+            total?: number | string | null;
+            /** @default unknown */
+            tax_included?: components["schemas"]["TaxIncluded"];
+            /** Tax Amount */
+            tax_amount?: number | string | null;
+            /** Deposit */
+            deposit?: number | string | null;
+            /** Expires On */
+            expires_on?: string | null;
+            /**
+             * Terms
+             * @default
+             */
+            terms?: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes?: string;
+            /**
+             * Items
+             * @default []
+             */
+            items?: components["schemas"]["VendorQuoteItemIn"][];
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm?: boolean;
+            /** Document Id */
+            document_id?: string | null;
+        };
+        /**
+         * VendorQuoteIn
+         * @description Everything the planner can change. An unfinished quote may be saved as a draft.
+         */
+        VendorQuoteIn: {
+            /**
+             * Vendor Name
+             * @default
+             */
+            vendor_name?: string;
+            /** Total */
+            total?: number | string | null;
+            /** @default unknown */
+            tax_included?: components["schemas"]["TaxIncluded"];
+            /** Tax Amount */
+            tax_amount?: number | string | null;
+            /** Deposit */
+            deposit?: number | string | null;
+            /** Expires On */
+            expires_on?: string | null;
+            /**
+             * Terms
+             * @default
+             */
+            terms?: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes?: string;
+            /**
+             * Items
+             * @default []
+             */
+            items?: components["schemas"]["VendorQuoteItemIn"][];
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm?: boolean;
+        };
+        /** VendorQuoteItemIn */
+        VendorQuoteItemIn: {
+            /** Id */
+            id?: string | null;
+            category?: components["schemas"]["Category"] | null;
+            service?: components["schemas"]["Service"] | null;
+            /** Description */
+            description: string;
+            /** Amount */
+            amount?: number | string | null;
+        };
+        /** VendorQuoteItemOut */
+        VendorQuoteItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            category: components["schemas"]["Category"] | null;
+            service: components["schemas"]["Service"] | null;
+            /** Description */
+            description: string;
+            /** Amount */
+            amount: string | null;
+            source: components["schemas"]["SourceOut"] | null;
+        };
+        /** VendorQuoteOut */
+        VendorQuoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Vendor Name */
+            vendor_name: string;
+            status: components["schemas"]["QuoteStatus"];
+            /** Selected */
+            selected: boolean;
+            /** Total */
+            total: string | null;
+            /** Expires On */
+            expires_on: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Categories */
+            categories: components["schemas"]["Category"][];
+            tax_included: components["schemas"]["TaxIncluded"];
+            /** Tax Amount */
+            tax_amount: string | null;
+            /** Deposit */
+            deposit: string | null;
+            /** Currency */
+            currency: string | null;
+            /** Terms */
+            terms: string;
+            /** Notes */
+            notes: string;
+            /** Items */
+            items: components["schemas"]["VendorQuoteItemOut"][];
+            /** Sources */
+            sources: {
+                [key: string]: components["schemas"]["SourceOut"];
+            };
+            /** Problems */
+            problems: components["schemas"]["ProblemOut"][];
+            /** Difference */
+            difference: string | null;
+        };
+        /** VendorQuoteSummary */
+        VendorQuoteSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Vendor Name */
+            vendor_name: string;
+            status: components["schemas"]["QuoteStatus"];
+            /** Selected */
+            selected: boolean;
+            /** Total */
+            total: string | null;
+            /** Expires On */
+            expires_on: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Categories */
+            categories: components["schemas"]["Category"][];
         };
         /** WorkspaceCreate */
         WorkspaceCreate: {
@@ -2071,6 +2604,458 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientQuotePrint"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_list_events__event_id__documents_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DocumentOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_events__event_id__documents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_events__event_id__documents_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_one_documents__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_pages_documents__document_id__pages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPageOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_documents__document_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_documents__document_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_list_events__event_id__vendor_quotes_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_VendorQuoteSummary_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_events__event_id__vendor_quotes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorQuoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorQuoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_events__event_id__quote_comparison_get: {
+        parameters: {
+            query: {
+                category: components["schemas"]["Category"];
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteComparison"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_one_vendor_quotes__quote_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorQuoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_vendor_quotes__quote_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorQuoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorQuoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_vendor_quotes__quote_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_vendor_quotes__quote_id__selected_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Selection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorQuoteOut"];
                 };
             };
             /** @description Validation Error */

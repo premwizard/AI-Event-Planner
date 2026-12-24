@@ -26,6 +26,8 @@ interface AmountFieldProps extends FieldProps, InputProps {
   certainty?: AmountCertainty;
   /** Shown when the text cannot be read. Give another one for percentages. */
   example?: string;
+  /** How the text is read. Give another one where a minus is allowed. */
+  parse?: (text: string) => string | null;
 }
 
 export function AmountField({
@@ -37,6 +39,7 @@ export function AmountField({
   onChange,
   certainty = "ink",
   example = "4,800",
+  parse = parseMoneyInput,
   className,
   onFocus,
   onBlur,
@@ -45,7 +48,7 @@ export function AmountField({
   const id = useId();
   const { format } = useMoney();
   const [typing, setTyping] = useState(false);
-  const amount = parseMoneyInput(value);
+  const amount = parse(value);
   // "1," is on its way to "1,700", so an amount is judged only once the planner moves on.
   const unreadable = !typing && value.trim() !== "" && amount === null;
   const problem = error ?? (unreadable ? `Enter an amount like ${example}` : undefined);
@@ -61,7 +64,7 @@ export function AmountField({
         type="text"
         value={value}
         className={classNames(CONTROL, "min-h-[46px]! text-right text-[1.25rem]", LOOKS[certainty], className)}
-        onChange={(event) => onChange(event.target.value, parseMoneyInput(event.target.value))}
+        onChange={(event) => onChange(event.target.value, parse(event.target.value))}
         onFocus={(event) => {
           setTyping(true);
           onFocus?.(event);

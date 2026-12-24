@@ -1,0 +1,137 @@
+"""What the worker does with an uploaded document: read its text, then what it says.
+
+Every step saves its result, and a step that is already done is skipped. So a job that was
+stopped halfway can simply run again.
+"""
+
+import uuid
+from dataclasses import dataclass
+
+from langchain_core.language_models import BaseChatModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.ai.models import AIError
+from app.ai.quote_extraction import extract_quote
+from app.models.document import Document, DocumentPage
+from app.models.enums import DocumentKind, DocumentStatus
+from app.models.event import Event
+from app.models.vendor_quote import VendorQuote
+from app.services.document_failures import AI_BUSY, AI_NOT_SET_UP, FILE_MISSING
+from app.services.document_text import DocumentError, Limits, PageText, read_document_async
+from app.services.quote_drafts import draft_quote
+from app.services.storage import FolderStorage
+
+UNFINISHED = (DocumentStatus.QUEUED, DocumentStatus.READING)
+
+
+class TryLater(Exception):
+    """The job queue runs the job again after a wait."""
+
+
+@dataclass(frozen=True)
+class Tools:
+    """What a job needs from outside. Made once per worker, or by a test."""
+
+    sessions: async_sessionmaker[AsyncSession]
+    storage: FolderStorage
+    model: BaseChatModel | None
+
+
+async def _unfinished(session: AsyncSession, document_id: uuid.UUID) -> Document | None:
+    """Locked. None when it was deleted, or finished by an earlier run."""
+    # The event first, as requests do it. The other way round, the two could wait on each other.
+    event = select(Document.event_id).where(Document.id == document_id).scalar_subquery()
+    await session.execute(
+        select(Event.id).where(Event.id == event).with_for_update(read=True, key_share=True)
+    )
+    query = select(Document).where(Document.id == document_id).with_for_update()
+    document = await session.scalar(query)
+    return document if document and document.status in UNFINISHED else None
+
+
+async def set_state(
+    tools: Tools, document_id: uuid.UUID, status: DocumentStatus, failure: str | None = None
+) -> Document | None:
+    async with tools.sessions() as session:
+        document = await _unfinished(session, document_id)
+        if document is None:
+            return None
+        document.status = status
+        # While reading, the reason of the last wait stays visible.
+        if status != DocumentStatus.READING:
+            document.failure = failure
+        await session.commit()
+        return document
+
+
+async def process_document(tools: Tools, document_id: uuid.UUID, last_try: bool) -> None:
+    document = await set_state(tools, document_id, DocumentStatus.READING)
+    if document is None:
+        return
+    try:
+        pages = await _saved_pages(tools, document) or await _read_text(tools, document)
+        if document.kind == DocumentKind.QUOTE:
+            await _read_quote(tools, document, pages)
+        else:
+            await set_state(tools, document_id, DocumentStatus.READY)
+    except DocumentError as error:
+        await set_state(tools, document_id, DocumentStatus.FAILED, error.code)
+    except FileNotFoundError:
+        await set_state(tools, document_id, DocumentStatus.FAILED, FILE_MISSING)
+    except AIError as error:
+        if error.code == AI_BUSY and not last_try:
+            await set_state(tools, document_id, DocumentStatus.QUEUED, AI_BUSY)
+            raise TryLater from error
+        await set_state(tools, document_id, DocumentStatus.FAILED, error.code)
+
+
+async def _saved_pages(tools: Tools, document: Document) -> list[PageText]:
+    async with tools.sessions() as session:
+        query = (
+            select(DocumentPage.number, DocumentPage.text)
+            .where(
+                DocumentPage.workspace_id == document.workspace_id,
+                DocumentPage.document_id == document.id,
+            )
+            .order_by(DocumentPage.number)
+        )
+        return [PageText(number, text) for number, text in await session.execute(query)]
+
+
+async def _read_text(tools: Tools, document: Document) -> list[PageText]:
+    data = await tools.storage.open(document.storage_key)
+    pages = await read_document_async(data, Limits())
+    async with tools.sessions() as session:
+        current = await _unfinished(session, document.id)
+        if current is not None:
+            current.page_count = len(pages)
+            session.add_all(
+                DocumentPage(
+                    workspace_id=document.workspace_id,
+                    document_id=document.id,
+                    number=page.number,
+                    text=page.text,
+                )
+                for page in pages
+            )
+            await session.commit()
+    return pages
+
+
+async def _read_quote(tools: Tools, document: Document, pages: list[PageText]) -> None:
+    if tools.model is None:
+        # The text is saved, so the planner can type the quote in beside it.
+        raise AIError(AI_NOT_SET_UP)
+    reading = await extract_quote(tools.model, pages)
+    async with tools.sessions() as session:
+        current = await _unfinished(session, document.id)
+        if current is None:
+            return
+        # The planner may have typed it in while the model was reading.
+        typed = select(VendorQuote.id).where(VendorQuote.document_id == document.id)
+        if await session.scalar(typed) is None:
+            session.add(draft_quote(reading, current, pages))
+        current.status = DocumentStatus.READY
+        current.failure = None
+        await session.commit()

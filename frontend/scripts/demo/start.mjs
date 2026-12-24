@@ -1,6 +1,7 @@
 // Runs the whole app with sample data. Ctrl+C stops all of it:
 //   npm run demo
-// With --built it runs the production build instead, as the browser tests do.
+// With --built it runs the production build instead, and with --sample-ai a stand-in reads the
+// uploaded quotes. The browser tests use both. Otherwise AI_MODEL and AI_API_KEY decide.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
 import { PASSWORD, NEW_PLANNER, READY_PLANNER } from "./data.mjs";
@@ -12,6 +13,7 @@ const onWindows = process.platform === "win32";
 const START_LIMIT_MS = 60_000;
 const NEXT = "node_modules/next/dist/bin/next";
 const built = process.argv.includes("--built");
+const readerModule = process.argv.includes("--sample-ai") ? "tests.ai.sample_worker" : "app.jobs.worker";
 const settings = readDemoSettings();
 const children = [];
 let stopping = false;
@@ -93,6 +95,9 @@ try {
     // The default loop on Windows does not work with the Postgres driver.
     "--loop", "app.core.event_loop:new_event_loop",
   ]);
+  const worker = run("Worker", "uv", [
+    "run", "--project", backend, "--frozen", "python", "-m", readerModule,
+  ]);
   const web = run("Web app", process.execPath, [
     NEXT, built ? "start" : "dev", "-H", "127.0.0.1", "-p", String(webPort),
   ]);
@@ -107,7 +112,7 @@ Demo ready at ${webUrl}
   Empty:      ${NEW_PLANNER.email}
   Password:   ${PASSWORD}
   API ${apiUrl}
-  Process ids: demo ${process.pid}, API ${api}, web ${web}
+  Process ids: demo ${process.pid}, API ${api}, worker ${worker}, web ${web}
   ${seeded ? "Sample data added" : "Existing data kept. Start again from today: npm run demo:reset"}
 `);
 } catch (error) {

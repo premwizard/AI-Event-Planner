@@ -1,4 +1,6 @@
 /** Addresses, the demo database and the environment each part of the demo runs with. */
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isLoopback, readPort } from "./safety.mjs";
 
@@ -41,6 +43,7 @@ export function childEnvironment(settings, env = process.env) {
     NEXT_PUBLIC_API_URL: apiUrl,
     NEXT_TELEMETRY_DISABLED: "1",
     PYTHONPATH: backend,
+    STORAGE_FOLDER: join(tmpdir(), "event-planner-demo-files"),
     PYTHONDONTWRITEBYTECODE: "1",
   };
   // Postgres tools would let these send the demo to another server.

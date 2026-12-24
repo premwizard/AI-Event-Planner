@@ -13,6 +13,8 @@ export function line(category: PriceLineDetail["category"], more: Partial<PriceL
     low_confidence: false,
     per_guest: null,
     evidence: [],
+    past_amount: null,
+    vendors: [],
     ...more,
   } as PriceLineDetail;
 }

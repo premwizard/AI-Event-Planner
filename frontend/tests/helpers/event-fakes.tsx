@@ -30,7 +30,8 @@ export function eventWith(changes: Partial<EventRecord> = {}): EventRecord {
 export function lineWith(changes: Partial<Price["lines"][number]>): Price["lines"][number] {
   return {
     category: "venue", amount: "145000.00", low: null, high: null, basis: "past_events",
-    match_count: 4, low_confidence: false, per_guest: null, evidence: [], ...changes,
+    match_count: 4, low_confidence: false, per_guest: null, evidence: [], past_amount: null,
+    vendors: [], ...changes,
   };
 }
 
