@@ -50,13 +50,27 @@ with 50 users and 10 answers at a time ([results](docs/testing.md)).
   before search existed. Quotes read before 24 December, 22:45 should be read again, because the
   currency rules changed.
 
+## Left running on the owner's Mac
+
+Both are temporary and can be removed once the owner has finished looking:
+- the demo on ports 3100 (web) and 8100 (API)
+- its Postgres 18 server on 127.0.0.1:5418. Its data is in a temporary folder and will not last.
+
+The daily Postgres 14 on port 5432 still has `event_planner_test`, `event_planner_t4_test`, `event_planner_t5_test`,
+`event_planner_t7_test`, `event_planner_load` and `event_planner_demo` from 24 December. Check whether `backend/.env` uses one
+before dropping them. That server is too old for the app.
+
 ## Next steps
 
-1. **The owner looks at the app** (demo, below) and decides on the list at the end of this file.
-2. **Try a real Gemini key.** Put it in `backend/.env` and run in `backend/`: `uv run python -m evals.quotes.run` and
+Nothing is half finished. Start a new session for each new feature.
+
+1. **Set up the daily database:** `brew install pgvector`, a Postgres 18 server, `EMBEDDING_MODEL` in `backend/.env`, then the
+   migration ([setup](docs/setup.md)).
+2. **The owner looks at the app** (demo, below) and decides on the list at the end of this file.
+3. **Try a real Gemini key.** Put it in `backend/.env` and run in `backend/`: `uv run python -m evals.quotes.run` and
    `uv run python -m evals.assistant.run`. Each takes several minutes on the free tier.
-3. **The owner commits the work.**
-4. Later products: a property manager assistant, then an assistant for local businesses.
+4. **The owner commits the work.**
+5. Later products: a property manager assistant, then an assistant for local businesses.
 
 ## Where things are
 
@@ -72,7 +86,7 @@ with 50 users and 10 answers at a time ([results](docs/testing.md)).
 `.superpowers/` is a hidden folder and is ignored by git. It is in the handoff zip but not in a clone. Decisions are the
 lines starting with "Ruling" in each `progress.md`. Some notes mention paths on the old computer; ignore those.
 
-## Set up the new computer
+## Set up a computer
 
 Install Node 24, [uv](https://docs.astral.sh/uv/) and Postgres 18 with pgvector. Avoid
 a folder name that ends in a space.
@@ -96,9 +110,10 @@ npm test
 
 `docs/setup.md` explains each backend setting. To see the app without any accounts, run `npm run demo` in `frontend/` and
 open http://localhost:3100. Sign in as `ready@demo.test` (sample data) or `new@demo.test` (empty) with the password
-`demo-password`. Details are in `demo-stack.md`.
+`demo-password`. Add `-- --sample-ai` to try quote reading and the assistant without a key. Details are in
+[frontend/README.md](frontend/README.md#demo).
 
-Reading vendor quotes needs a Gemini key and the worker (`docs/setup.md`). Put keys in the env files, never in chat or git.
+Reading vendor quotes and the assistant need a Gemini key; reading any document also needs the worker (`docs/setup.md`). Put keys in the env files, never in chat or git.
 
 ## Tell the owner at the final review
 
