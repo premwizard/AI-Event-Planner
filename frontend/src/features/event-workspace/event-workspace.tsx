@@ -6,6 +6,8 @@ import { LoadingLines } from "@/components/loading-lines";
 import { Notice } from "@/components/notice";
 import { TextLink } from "@/components/text-link";
 import { AssistantBeside } from "@/features/assistant/assistant-beside";
+import { DeleteEvent } from "@/features/past-events/delete-event";
+import { useLatestQuote } from "@/features/pricing/pricing-queries";
 import { TaskSection } from "@/features/tasks/task-section";
 import { APP_NAME } from "@/lib/app-name";
 import { ApiError, messageFor } from "@/lib/api-error";
@@ -71,6 +73,7 @@ interface EventViewProps {
 function EventView({ event, closed, beside }: EventViewProps) {
   const today = useToday();
   const price = usePriceQuery(event.id);
+  const quote = useLatestQuote(event.id);
   const [completing, stopCompleting] = useCompleting();
   const [editing, setEditing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -111,12 +114,13 @@ function EventView({ event, closed, beside }: EventViewProps) {
     return (
       <>
         {title}
-        {price.isPending ? (
+        {price.isPending || quote.isPending ? (
           <div className="mt-s6 max-w-[46rem]"><LoadingLines label="Loading the price" /></div>
         ) : (
           <CompletionForm
             event={event}
             price={price.data}
+            quote={quote.data}
             onClose={backToEvent}
             onCompleted={backToEvent}
           />
@@ -129,7 +133,10 @@ function EventView({ event, closed, beside }: EventViewProps) {
     <>
       {title}
       {event.stage === "cancelled" ? (
-        <p className="mt-6 text-lead font-bold">Cancelled</p>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4">
+          <p className="text-lead font-bold">Cancelled</p>
+          <DeleteEvent event={event} />
+        </div>
       ) : (
         <StageTrack stage={event.stage} />
       )}

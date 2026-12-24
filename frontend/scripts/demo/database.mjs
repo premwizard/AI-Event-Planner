@@ -9,7 +9,13 @@ export function prepareDatabase(settings) {
     psql(server, 'CREATE DATABASE "event_planner_demo"', env);
   }
   const alembic = ["run", "--project", backend, "--frozen", "alembic", "-c", `${backend}/alembic.ini`];
-  execFileSync("uv", [...alembic, "upgrade", "head"], { env, stdio: ["ignore", "ignore", "inherit"] });
+  try {
+    execFileSync("uv", [...alembic, "upgrade", "head"], { env, stdio: ["ignore", "pipe", "inherit"] });
+  } catch (error) {
+    // Alembic writes the reason to its normal output, which is only of interest here.
+    process.stderr.write(error.stdout ?? "");
+    throw error;
+  }
 }
 
 /** Empties the data but keeps the tables, so a running demo carries on. */

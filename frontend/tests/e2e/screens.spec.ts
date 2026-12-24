@@ -1,10 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { addEvent, dayFromNow, importPastEvents, noSidewaysScroll, signUp } from "./helpers";
+import { addContract, ask, openAssistant } from "./assistant-helpers";
+import {
+  addEvent, cancelEvent, dayFromNow, importPastEvents, noSidewaysScroll, saveClientQuote, signUp,
+} from "./helpers";
 
 /** No accessibility mistakes and no sideways scroll. The picture is for comparing by eye. */
 async function check(page: Page, name: string) {
   await page.waitForLoadState("networkidle");
+  // For a moment after a change of page there is none. A page without a title still fails.
+  await expect(page).toHaveTitle(/\S/);
   const { project } = test.info();
   await page.screenshot({ path: `test-results/screens/${project.name}-${name}.png`, fullPage: true });
   await noSidewaysScroll(page);
@@ -77,4 +82,54 @@ test("every screen is accessible and fits", async ({ page }) => {
   await page.goto("/events/not-an-event");
   await expect(page.getByRole("heading", { name: "No such event" })).toBeVisible();
   await check(page, "event-missing");
+});
+
+test("documents and the assistant are accessible and fit", async ({ page }) => {
+  await signUp(page);
+  await addEvent(page, dayFromNow(60));
+  const eventPage = page.url();
+  await page.goto(`${eventPage}/documents`);
+  await expect(page.getByRole("button", { name: "Add a document" })).toBeVisible();
+  await check(page, "documents-empty");
+  await page.getByRole("button", { name: "Add a document" }).click();
+  await check(page, "document-new");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await addContract(page);
+  await check(page, "documents");
+  await page.getByRole("link", { name: "orchard.pdf" }).click();
+  await expect(page.getByText(/Corkage/).first()).toBeVisible();
+  await check(page, "document-text");
+
+  await page.goto(eventPage);
+  const assistant = await openAssistant(page);
+  await ask(assistant, "Are you busy?");
+  await expect(assistant.getByRole("button", { name: "Ask again" })).toBeVisible();
+  await check(page, "assistant-busy");
+  await ask(assistant, "Write a message to the caterer");
+  await assistant.getByRole("button", { name: "Edit" }).last().click();
+  await check(page, "assistant-draft");
+});
+
+test("closed events are accessible and fit", async ({ page }) => {
+  await signUp(page);
+  await addEvent(page, dayFromNow(60));
+  const eventPage = page.url();
+  await page.goto(`${eventPage}/documents`);
+  await addContract(page);
+  await page.goto(eventPage);
+  await saveClientQuote(page);
+  await page.goto(eventPage);
+  await expect(page.getByRole("link", { name: "Quote 1: 3,00,000" })).toBeVisible();
+  await check(page, "event-quoted");
+  await cancelEvent(page);
+  await expect(page.getByRole("link", { name: "Client quotes" })).toBeVisible();
+  await check(page, "event-cancelled");
+  await page.getByRole("button", { name: "Delete event" }).click();
+  await check(page, "event-delete");
+  await page.goto(`${eventPage}/price`);
+  await expect(page.getByRole("link", { name: "Quote 1" })).toBeVisible();
+  await check(page, "price-closed");
+  await page.goto("/past-events");
+  await expect(page.getByRole("region", { name: "Cancelled" })).toBeVisible();
+  await check(page, "past-events-cancelled");
 });

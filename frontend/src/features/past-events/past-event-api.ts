@@ -35,6 +35,21 @@ export function usePastEvents() {
   });
 }
 
+/** Under eventKeys.all, so cancelling an event refreshes it. */
+const CANCELLED_KEY = [...eventKeys.all, "cancelled"] as const;
+
+export function useCancelledEvents() {
+  return useInfiniteQuery({
+    queryKey: CANCELLED_KEY,
+    queryFn: ({ pageParam, signal }) => {
+      const cursor = pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : "";
+      return apiFetch<Schemas["Page_EventOut_"]>(`/events?stage=cancelled&limit=50${cursor}`, { signal });
+    },
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next_cursor,
+  });
+}
+
 /** Suggested prices are worked out from past events, so prices are refreshed as well. */
 function useRefresh() {
   const client = useQueryClient();
@@ -76,6 +91,8 @@ export function useDeletePastEvent(id: string) {
       // Its own page is still open for a moment. Loading it again would only say "not found".
       void client.cancelQueries({ queryKey: eventKeys.one(id) });
       void client.invalidateQueries({ queryKey: PAST_EVENTS_KEY });
+      // The planner goes to this list next, where the deleted event must not show for a moment.
+      client.removeQueries({ queryKey: CANCELLED_KEY });
       void client.invalidateQueries({ queryKey: eventKeys.all, refetchType: "none" });
     },
   });

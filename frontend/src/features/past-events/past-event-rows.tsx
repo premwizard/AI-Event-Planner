@@ -42,7 +42,6 @@ export function PastEventRows({ events }: { events: PastEvent[] }) {
 }
 
 function PastEventRow({ event }: { event: PastEvent }) {
-  const guests = event.guest_count === 1 ? "1 guest" : `${event.guest_count.toLocaleString("en-GB")} guests`;
   return (
     <li
       className={classNames(
@@ -51,12 +50,7 @@ function PastEventRow({ event }: { event: PastEvent }) {
       )}
     >
       <span className="self-start pt-0.5"><DayBlock day={event.event_date} past /></span>
-      <div className="min-w-0">
-        <Link href={eventPath(event.id)} className="font-bold [overflow-wrap:anywhere] hover:text-plum hover:underline">
-          {event.name}
-        </Link>
-        <p className="text-pencil">{EVENT_TYPE_NAMES[event.event_type]}, {guests}</p>
-      </div>
+      <EventName event={event} />
       <dl className="col-start-2 mt-2 max-w-[22rem] aside:contents">
         {CATEGORIES.map((category) => {
           const cost = event.costs[category];
@@ -70,6 +64,19 @@ function PastEventRow({ event }: { event: PastEvent }) {
         )}
       </dl>
     </li>
+  );
+}
+
+/** Leads to the event's own page. */
+export function EventName({ event }: { event: Pick<PastEvent, "id" | "name" | "event_type" | "guest_count"> }) {
+  const guests = event.guest_count === 1 ? "1 guest" : `${event.guest_count.toLocaleString("en-GB")} guests`;
+  return (
+    <div className="min-w-0">
+      <Link href={eventPath(event.id)} className="font-bold [overflow-wrap:anywhere] hover:text-plum hover:underline">
+        {event.name}
+      </Link>
+      <p className="text-pencil">{EVENT_TYPE_NAMES[event.event_type]}, {guests}</p>
+    </div>
   );
 }
 

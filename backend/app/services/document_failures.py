@@ -7,6 +7,9 @@ AI_NOT_SET_UP = "ai_not_set_up"
 AI_REFUSED = "ai_refused"
 AI_UNREADABLE = "ai_unreadable"
 AI_TOO_LONG = "ai_too_long"
+# Only for the assistant, which has its own sentences.
+AI_CUT_OFF = "ai_cut_off"
+EVENT_CLOSED = "event_closed"
 FILE_MISSING = "file_missing"
 INTERRUPTED = "interrupted"
 
@@ -16,6 +19,7 @@ MESSAGES = TEXT_MESSAGES | {
     AI_REFUSED: "The AI service did not accept the key or the model name. Check both settings.",
     AI_UNREADABLE: "The AI could not make sense of this quote. Try again, or type it in.",
     AI_TOO_LONG: "This is too long to read as one quote. Upload only the pages with the prices.",
+    EVENT_CLOSED: "The event was closed before this was read.",
     FILE_MISSING: "The stored file is missing. Upload it again.",
     INTERRUPTED: "Reading this stopped several times. Try again, or type it in.",
 }

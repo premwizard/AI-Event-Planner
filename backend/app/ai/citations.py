@@ -2,10 +2,12 @@
 
 import re
 
-# With the spaces before it, so that "due in March [1]." becomes "due in March.".
-MARK = re.compile(r"[ \t]*\[\s*(\d{1,3}(?:\s*,\s*\d{1,3})*)\s*\]")
+# With the spaces before it, so that "due in March [1]." becomes "due in March.". Two digits at
+# most, so that "[150] guests" stays. A run of spaces is only tried from its start: from each of
+# its spaces, a long one would hold up the whole process.
+MARK = re.compile(r"(?<![ \t])[ \t]*[\[【]\s*(\d{1,2}(?:\s*[,;]\s*\d{1,2})*)\s*[\]】]")
 # The end of a piece that may still become a mark. Limited, so that text is never held for long.
-UNFINISHED = re.compile(r"[ \t]*(?:\[[\d\s,]{0,30})?$")
+UNFINISHED = re.compile(r"[ \t]{0,20}(?:[\[【][\d\s,;]{0,30})?\Z")
 
 
 class CitedText:
@@ -32,5 +34,5 @@ class CitedText:
 
     def _without_marks(self, text: str) -> str:
         for match in MARK.finditer(text):
-            self.cited.update(int(number) for number in match[1].split(","))
+            self.cited.update(int(number) for number in re.split("[,;]", match[1]))
         return MARK.sub("", text)

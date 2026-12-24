@@ -261,3 +261,14 @@ describe("sending a file", () => {
     expect(dropOn(screen.getByLabelText("Quote text"), [], ["text/plain"])).toBe(false);
   });
 });
+
+it("offers only the original of an unread quote when the event is closed", async () => {
+  open(documentWith({ status: "failed", failure: { code: "interrupted", message: "Stopped" } }), {
+    "GET /events/e1": eventWith({ stage: "cancelled" }),
+  });
+  await userEvent.click(await button("Open the original"));
+  expect(downloadFile).toHaveBeenCalledWith("/documents/d1/file", "fork.pdf");
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "Back to the quotes" })).toHaveAttribute("href", "/events/e1/quotes");
+  expect(screen.queryByRole("link", { name: "Choose another file" })).not.toBeInTheDocument();
+});

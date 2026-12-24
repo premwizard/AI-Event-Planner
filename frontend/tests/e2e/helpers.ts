@@ -61,6 +61,24 @@ export async function addEvent(page: Page, date: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: "Meera and Ravi" })).toBeVisible();
 }
 
+/** On the page of an event from addEvent. Types its three costs and ends on the saved quote. */
+export async function saveClientQuote(page: Page): Promise<void> {
+  await page.goto(`${page.url()}/price`);
+  await page.getByLabel("Venue cost").fill("1,00,000");
+  await page.getByLabel("Catering cost").fill("1,00,000");
+  await page.getByLabel("Music cost").fill("50,000");
+  await page.getByRole("button", { name: "Save client quote" }).click();
+  await page.waitForURL("**/quotes/*/print*");
+}
+
+/** On the event's own page, and stays there. */
+export async function cancelEvent(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Cancel event" }).click();
+  const question = page.getByRole("group", { name: /This is final/ });
+  await question.getByRole("button", { name: "Cancel event" }).click();
+  await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
+}
+
 export async function noSidewaysScroll(page: Page): Promise<void> {
   // Not innerWidth, which grows with a page that is too wide on a phone.
   const extra = await page.evaluate(() => {

@@ -1,7 +1,16 @@
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import DateTime, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +37,12 @@ class AssistantRun(Base):
         ),
         # The latest questions of one event.
         Index(None, "workspace_id", "event_id", "created_at", "id"),
+        # For the hourly cleanup of all workspaces. Nearly every run is over, so it stays small.
+        Index(
+            "ix_assistant_runs_open",
+            "created_at",
+            postgresql_where=text("status IN ('running', 'waiting')"),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID]
@@ -103,6 +118,12 @@ class AssistantProposal(Base):
         # For deleting an event, and for deleting a quote.
         Index(None, "workspace_id", "event_id"),
         Index(None, "quote_id"),
+        # For the hourly cleanup, like the one above.
+        Index(
+            "ix_assistant_proposals_pending",
+            "expires_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
     )
 
     workspace_id: Mapped[uuid.UUID]

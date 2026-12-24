@@ -6,6 +6,7 @@ import { Button } from "@/components/button";
 import { LoadingLines } from "@/components/loading-lines";
 import { Notice } from "@/components/notice";
 import { TextLink } from "@/components/text-link";
+import { useEventQuery } from "@/features/event-workspace/event-api";
 import { LEAVES_PAGE } from "@/features/settings/use-leave-warning";
 import {
   canReadAgain,
@@ -14,10 +15,12 @@ import {
   useDeleteDocument,
   useDocument,
   useDocumentPages,
+  useDownload,
   useRetryDocument,
   type DocumentRecord,
 } from "@/features/documents/document-api";
 import { messageFor } from "@/lib/api-error";
+import { ACTIVE_STAGES } from "@/lib/event-names";
 import { isRedirecting } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { EventLine } from "./event-line";
@@ -32,6 +35,7 @@ import { loadQuoteWork, workNames } from "./unsaved-work";
 export function DocumentScreen({ eventId, documentId }: { eventId: string; documentId: string }) {
   const router = useRouter();
   const { data: document, error, refetch, isFetching } = useDocument(documentId);
+  const event = useEventQuery(eventId);
   const quoteId = document?.quote_id;
 
   useEffect(() => {
@@ -41,7 +45,10 @@ export function DocumentScreen({ eventId, documentId }: { eventId: string; docum
 
   // Removed elsewhere while it was read. There is nothing to wait for any more.
   const gone = isGone(error);
-  if (document?.status === "failed" && !gone) {
+  const failed = document?.status === "failed" && !gone;
+  if (failed && !event.isPending) {
+    const closed = event.data !== undefined && !ACTIVE_STAGES.includes(event.data.stage);
+    if (closed) return <UnreadDocument eventId={eventId} document={document} />;
     return <FailedDocument eventId={eventId} document={document} />;
   }
   return (
@@ -56,6 +63,9 @@ export function DocumentScreen({ eventId, documentId }: { eventId: string; docum
             busy={isFetching}
             onRetry={() => void refetch()}
           />
+        ) : failed ? (
+          // Until the event is known, or buttons would appear that a closed event takes away again.
+          <LoadingLines label="Loading the quote" rows={3} />
         ) : (
           <Reading eventId={eventId} document={document} />
         )}
@@ -75,6 +85,31 @@ function Reading({ eventId, document }: { eventId: string; document: DocumentRec
       <LoadingLines label="Reading" rows={3} />
       <TextLink look="alt" href={quotesPath(eventId)} className="mt-6">Back to the quotes</TextLink>
     </div>
+  );
+}
+
+/** Of an event that is over: it can still be opened, and nothing else. */
+function UnreadDocument({ eventId, document }: { eventId: string; document: DocumentRecord }) {
+  const download = useDownload(document);
+  return (
+    <>
+      <EventLine eventId={eventId} />
+      <div className="pt-s6">
+        <Notice
+          level={1}
+          title="This quote was not read"
+          actions={
+            <>
+              <Button busy={download.isPending && "Opening"} onClick={() => download.mutate()}>Open the original</Button>
+              <TextLink look="plain" href={quotesPath(eventId)}>Back to the quotes</TextLink>
+            </>
+          }
+        >
+          <p className="[overflow-wrap:anywhere]">{document.filename}</p>
+          {download.isError && <p role="alert" className="font-bold text-late">{messageFor(download.error)}</p>}
+        </Notice>
+      </div>
+    </>
   );
 }
 

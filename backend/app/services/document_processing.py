@@ -19,7 +19,13 @@ from app.models.document import Document, DocumentPage
 from app.models.enums import DocumentKind, DocumentStatus
 from app.models.event import Event
 from app.models.vendor_quote import VendorQuote
-from app.services.document_failures import AI_BUSY, AI_NOT_SET_UP, FILE_MISSING, INTERRUPTED
+from app.services.document_failures import (
+    AI_BUSY,
+    AI_NOT_SET_UP,
+    EVENT_CLOSED,
+    FILE_MISSING,
+    INTERRUPTED,
+)
 from app.services.document_text import (
     DocumentError,
     Interrupted,
@@ -28,9 +34,14 @@ from app.services.document_text import (
     read_document_async,
 )
 from app.services.quote_drafts import draft_quote
+from app.services.stages import ACTIVE_STAGES
 from app.services.storage import FolderStorage
 
 UNFINISHED = (DocumentStatus.QUEUED, DocumentStatus.READING)
+
+
+class EventClosed(Exception):
+    """A draft for a completed or cancelled event could never be checked or removed."""
 
 
 class TryLater(Exception):
@@ -85,6 +96,8 @@ async def process_document(tools: Tools, document_id: uuid.UUID, last_try: bool)
         reason = error.code
     except FileNotFoundError:
         reason = FILE_MISSING
+    except EventClosed:
+        reason = EVENT_CLOSED
     except Interrupted:
         reason = INTERRUPTED
     except AIError as error:
@@ -147,7 +160,17 @@ async def _read_text(tools: Tools, document: Document) -> list[PageText] | None:
     return pages
 
 
+async def _check_open(session: AsyncSession, document: Document) -> None:
+    stage = await session.scalar(select(Event.stage).where(Event.id == document.event_id))
+    # Without an event the document is gone too, which the next step notices.
+    if stage is not None and stage not in ACTIVE_STAGES:
+        raise EventClosed
+
+
 async def _read_quote(tools: Tools, document: Document, pages: list[PageText]) -> None:
+    # Before the model, so that a cancelled event's papers are not sent anywhere.
+    async with tools.sessions() as session:
+        await _check_open(session, document)
     if tools.model is None:
         # The text is saved, so the planner can type the quote in beside it.
         raise AIError(AI_NOT_SET_UP)
@@ -156,6 +179,7 @@ async def _read_quote(tools: Tools, document: Document, pages: list[PageText]) -
         current = await _unfinished(session, document.id)
         if current is None:
             return
+        await _check_open(session, document)
         # The planner may have typed it in while the model was reading.
         typed = select(VendorQuote.id).where(VendorQuote.document_id == document.id)
         if await session.scalar(typed) is None:

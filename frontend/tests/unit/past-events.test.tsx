@@ -6,6 +6,7 @@ import { CorrectPastEvent } from "@/features/past-events/correct-past-event";
 import { templateText } from "@/features/past-events/csv-template";
 import type { PastEvent } from "@/features/past-events/past-event-api";
 import { PastEventsScreen } from "@/features/past-events/past-events-screen";
+import { apiFetch } from "@/lib/api";
 import { ApiError } from "@/lib/api-error";
 import { eventWith, fakeApi, renderInWorkspace } from "../helpers/event-fakes";
 
@@ -20,6 +21,7 @@ function pastEvent(changes: Partial<PastEvent> = {}): PastEvent {
     event_date: "2025-02-10", charged_amount: "420000.00", costs: { venue: "145000.00" }, ...changes,
   };
 }
+const none = { items: [], next_cursor: null };
 const type = async (name: string, text: string) =>
   userEvent.type(await screen.findByLabelText(name), text);
 
@@ -29,6 +31,7 @@ describe("the list", () => {
   it("groups by year with every amount named, and loads earlier ones", async () => {
     let page = 0;
     fakeApi({
+      "GET /events": none,
       "GET /past-events": () => {
         page += 1;
         return page === 1
@@ -47,10 +50,49 @@ describe("the list", () => {
   });
 
   it("points an empty workspace to the import", async () => {
-    fakeApi({ "GET /past-events": { items: [], next_cursor: null } });
+    fakeApi({ "GET /past-events": none, "GET /events": none });
     renderInWorkspace(<PastEventsScreen />);
     expect(await screen.findByRole("link", { name: "Import a spreadsheet" })).toHaveAttribute("href", "/past-events/import");
     expect(screen.getByRole("link", { name: "Add one event" })).toHaveAttribute("href", "/past-events/new");
+    expect(screen.queryByText("Cancelled")).not.toBeInTheDocument();
+  });
+
+  it("ends with the cancelled events, page by page, also when nothing was finished yet", async () => {
+    const first = eventWith({ id: "c1", name: "Rao wedding", stage: "cancelled" });
+    const second = eventWith({ id: "c2", name: "Das birthday", stage: "cancelled", event_type: "birthday" });
+    fakeApi({ "GET /past-events": none });
+    const api = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation(async (path, options) => {
+      if (!path.startsWith("/events?")) return api(path, options);
+      expect(path).toContain("stage=cancelled");
+      return (path.includes("cursor=more")
+        ? { items: [second], next_cursor: null }
+        : { items: [first], next_cursor: "more" }) as never;
+    });
+    renderInWorkspace(<PastEventsScreen />);
+    const list = await screen.findByRole("region", { name: "Cancelled" });
+    expect(within(list).getByRole("link", { name: "Rao wedding" })).toHaveAttribute("href", "/events/c1");
+    // The year too, because these are not grouped by it.
+    expect(within(list).getByRole("listitem")).toHaveTextContent("17 Apr 2027Rao weddingWedding, 180 guests");
+    await userEvent.click(within(list).getByRole("button", { name: "Show more cancelled events" }));
+    expect(await within(list).findByRole("link", { name: "Das birthday" })).toBeVisible();
+    expect(within(list).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("says when the cancelled events did not load, and tries again", async () => {
+    let broken = true;
+    fakeApi({
+      "GET /past-events": { items: [pastEvent()], next_cursor: null },
+      "GET /events": () => {
+        if (broken) throw new ApiError(400, "odd", "It broke.");
+        return { items: [eventWith({ stage: "cancelled" })], next_cursor: null };
+      },
+    });
+    renderInWorkspace(<PastEventsScreen />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cancelled events did not load.");
+    broken = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "Mehta wedding" })).toBeVisible();
   });
 });
 
@@ -149,6 +191,9 @@ describe("correcting", () => {
     renderInWorkspace(<CorrectPastEvent eventId="e1" />);
     await userEvent.click(await screen.findByRole("button", { name: "Delete event" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Mehta wedding?" });
+    for (const lost of ["costs", "tasks", "vendor quotes", "documents with their files"]) {
+      expect(dialog).toHaveTextContent(lost);
+    }
     expect(api.sent("DELETE /past-events/e1")).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete event" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/past-events"));
@@ -166,6 +211,7 @@ describe("correcting", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete event" }));
     const dialog = await screen.findByRole("dialog", { name: "This event has to stay" });
     expect(dialog).toHaveTextContent("It has client quotes");
+    expect(within(dialog).getByRole("link", { name: "See the client quotes" })).toHaveAttribute("href", "/events/e1/price");
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

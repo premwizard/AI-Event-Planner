@@ -2,7 +2,7 @@
 
 from tests.ai.sample_api import SampleChat
 from tests.assistant_helpers import ask, use_chat
-from tests.quote_helpers import add_contract
+from tests.quote_helpers import add_contract, add_quote
 
 
 async def test_the_sample_chat(app, planner_client, event):
@@ -19,3 +19,6 @@ async def test_the_sample_chat(app, planner_client, event):
     for question, kind in (("Add a task", "add_task"), ("Write a message", "message_draft")):
         run = await run_of(question)
         assert [proposal["kind"] for proposal in run["proposals"]] == [kind]
+    await add_quote(planner_client, event.id)
+    run = await run_of("Help me choose a caterer")
+    assert [proposal["kind"] for proposal in run["proposals"]] == ["select_quote"]

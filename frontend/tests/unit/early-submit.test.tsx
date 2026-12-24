@@ -53,7 +53,7 @@ it.each([
   ["create account", <AccountForm key="" mode="sign-up" />],
   ["event", <EventForm key="" submitLabel="Save" onSubmit={none} />],
   ["settings", <SettingsForm key="" />],
-  ["completion", <CompletionForm key="" event={eventWith()} price={undefined} onClose={none} onCompleted={none} />],
+  ["completion", <CompletionForm key="" event={eventWith()} price={undefined} quote={null} onClose={none} onCompleted={none} />],
   ["past event", <PastEventForm key="" onSubmit={none} error={null} busy={false} submitLabel="Save" otherAction={null} />],
   ["new task", <AddTask key="" eventId="e1" onAdded={none} />],
   ["task", <TaskEditor key="" task={taskWith("t")} onSaved={none} onClose={none} onDeleted={none} />],

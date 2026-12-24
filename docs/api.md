@@ -93,7 +93,8 @@ percent fee at most 100.
 | Endpoint | Does |
 |---|---|
 | `POST /events` | Create an event (201), with the starting tasks |
-| `GET /events`, `GET /events/overview?today=2027-02-10` | List, newest first (optional `stage`); each with its next task |
+| `GET /events` | List, newest first (optional `stage`) |
+| `GET /events/overview?today=YYYY-MM-DD` | The same list for the events screen, each with its next task (no `stage`) |
 | `GET /events/{id}`, `PATCH /events/{id}` | Read one; change fields of an active event |
 | `POST /events/{id}/stage`, `/complete` | Move to another stage; record what it cost and finish it |
 | `GET`, `POST /events/{id}/tasks` | List tasks, oldest first; add one (201) |
@@ -112,7 +113,7 @@ each. It changes when a quote is chosen, unchosen, edited or deleted, so load th
 it.
 
 **Lists.** `GET /events` includes past events, which have an empty `client_name`. **Overview:** `today` is your date,
-within a day of UTC's. Each item adds `needs_attention`, `next_task` (`id`, `title`, `due_date`, or `null`),
+within a day of UTC's (else 422). Each item adds `needs_attention`, `next_task` (`id`, `title`, `due_date`, or `null`),
 `open_task_dates`, `late_count` and `latest_quote_total`.
 
 **Stage.** `{"stage": "quoted"}` replies `{"event": {...}, "unfinished_tasks": 2}`, the count for the stage left.
@@ -133,7 +134,7 @@ defaults to the event's and must be an active one; `due_date` may be `null`.
 
 `GET /past-events` lists completed events, latest date first. `POST /past-events` (201) adds one. `PUT
 /past-events/{id}` replaces every field and sets `needed_categories` to those with a cost. `DELETE /past-events/{id}`
-(204) is refused with saved client quotes (409 `past_event_in_use`).
+(204) also takes a cancelled event, and is refused with saved client quotes (409 `past_event_in_use`).
 
 ```jsonc
 {"name": "Rao wedding", "event_type": "wedding", "event_date": "2025-02-10", "guest_count": 120, "charged_amount": "420000", "costs": {"venue": "100000", "catering": "240000"}}
@@ -234,7 +235,7 @@ the document until `status` is `ready` or `failed` (it goes through `queued` and
 - `failure` is `{"code", "message"}`, also on a `queued` document waiting because the AI service is busy. Codes:
   `empty`, `unsupported_type`, `old_encoding`, `too_large`, `too_many_pages`, `too_much_text`, `too_slow`,
   `too_complex`, `encrypted`, `damaged`, `image_only`, `ai_busy`, `ai_not_set_up`, `ai_refused`, `ai_unreadable`,
-  `ai_too_long`, `file_missing`, `interrupted`.
+  `ai_too_long`, `event_closed`, `file_missing`, `interrupted`.
 
 ## Search
 
@@ -261,7 +262,7 @@ first. The list is empty when nothing fits well enough.
 
 ```text
 event: started   data: {"run_id"}
-event: step      data: {"tool", "documents"}   a tool is used; drop the text shown so far
+event: step      data: {"tool", "documents"}   drop the text shown so far; `tool` may be empty
 event: text      data: {"text"}                the next piece of the answer
 event: done      data: {"run"}                 the stored run, also when it waits for a decision
 event: failed    data: {"run"}                 with run.failure: {"code", "message"}
@@ -271,7 +272,7 @@ event: failed    data: {"run"}                 with run.failure: {"code", "messa
 - Refused before the stream: 409 `ai_not_set_up`, `question_running` (one per event, two per workspace),
   `question_repeated` (the `request_id` is known), `event_closed`; 429 `hourly_limit`; 503 `ai_busy` when the
   process already writes `ANSWERS_AT_ONCE` answers, which does not count towards the hour.
-- `failure` codes: `ai_busy`, `ai_refused`, `ai_unreadable`, `stopped`. The next question removes failed runs that
+- `failure` codes: `ai_busy`, `ai_refused`, `ai_unreadable`, `ai_cut_off` (the answer has no real end), `stopped`. The next question removes failed runs that
   have no suggestions.
 - Deciding: 409 `proposal_decided`, `proposal_expired` (after 7 days), `quote_changed`, `event_closed`.
 

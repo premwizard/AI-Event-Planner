@@ -1,32 +1,9 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { addContract, ask, openAssistant } from "./assistant-helpers";
 import { addEvent, dayFromNow, importPastEvents, noSidewaysScroll, signUp } from "./helpers";
 import { textPdf } from "./text-pdf";
 
-const CONTRACT = [
-  "Orchard House hire agreement",
-  "",
-  "4.1 Payment",
-  "The deposit is half of the hire fee.",
-  "",
-  "4.2 Drinks",
-  "Clients may supply wine. Corkage is charged at 600 per bottle.",
-];
 const QUOTE = ["Green Fork Kitchen", "Dinner for 150 285,000.00", "Total 285,000.00", "Prices include tax"];
-
-/** The margin on a wide screen. On a phone it opens from the bar. */
-async function openAssistant(page: Page): Promise<Locator> {
-  const margin = page.getByRole("complementary", { name: "Assistant" });
-  const bar = page.getByRole("button", { name: /^Assistant/ });
-  await expect(margin.or(bar)).toBeVisible();
-  if (await margin.isVisible()) return margin;
-  await bar.click();
-  return page.getByRole("dialog", { name: "Assistant" });
-}
-
-async function ask(assistant: Locator, question: string) {
-  await assistant.getByRole("textbox", { name: "Ask about this event" }).fill(question);
-  await assistant.getByRole("button", { name: "Ask", exact: true }).click();
-}
 
 test("a contract answers, and only approved suggestions are saved", async ({ page }) => {
   await signUp(page);
@@ -44,11 +21,7 @@ test("a contract answers, and only approved suggestions are saved", async ({ pag
   await expect(page.getByRole("checkbox", { name: /Green Fork/ })).not.toBeChecked();
 
   await page.goto(`${eventPage}/documents`);
-  await page.getByRole("button", { name: "Add a document" }).click();
-  await page.getByLabel("Document file").setInputFiles({
-    name: "orchard.pdf", mimeType: "application/pdf", buffer: textPdf(CONTRACT),
-  });
-  await expect(page.getByRole("link", { name: "orchard.pdf" })).toBeVisible();
+  await addContract(page);
 
   // The answer comes with its passage. It is indexed a moment after it was read.
   await page.goto(eventPage);

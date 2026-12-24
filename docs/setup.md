@@ -1,12 +1,13 @@
 # Setup
 
-All commands run in `backend/`.
+All commands run in `backend/`. The web app is set up in its [README](../frontend/README.md).
 
 ## Tools
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the dependencies
 - Postgres 15 or later running locally; 18 is recommended
 - its [pgvector](#pgvector) extension, for searching documents
+- [Node.js](https://nodejs.org/) 22 or newer, for the web app only
 
 On Windows, add Postgres's `bin` folder to `PATH` so that `createdb` and `psql` are found, and name
 the user in the database addresses: `postgresql+psycopg://postgres:<password>@localhost/event_planner`.
@@ -225,6 +226,9 @@ uv run python -m app.jobs.reindex
 
 It uses the same `AI_MODEL` and `AI_API_KEY` as reading quotes; restart the API after setting them. Each answer
 needs several requests of the free tier. Without a key, search still works.
+
+> The note on the free tier above holds here too: your questions, the passages found in contracts, and the names
+> and prices of the event are sent to Google, which may use them. Use sample contracts only on the free tier.
 
 **Stopping the API.** It waits for open answers, up to `ANSWER_TIMEOUT_SECONDS`. To stop sooner, start it with
 `--timeout-graceful-shutdown 5`: answers that are not finished by then are saved as stopped.

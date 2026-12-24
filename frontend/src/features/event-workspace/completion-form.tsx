@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/button";
+import type { QuoteSummary } from "@/features/pricing/pricing-queries";
 import { fieldMessage, messageFor } from "@/lib/api-error";
 import { CATEGORIES, CATEGORY_NAMES, type Category } from "@/lib/event-names";
 import { isRedirecting } from "@/lib/query";
@@ -9,6 +10,7 @@ import { useMoney } from "@/lib/use-money";
 import {
   checkCompletion,
   startDraft,
+  suggestCharge,
   typeCost,
   type CompletionDraft,
   type CompletionProblems,
@@ -21,15 +23,19 @@ interface CompletionFormProps {
   event: EventRecord;
   /** Undefined when it did not load. Every number can still be typed. */
   price: Price | undefined;
+  /** The latest client quote, null when there is none. Undefined when it did not load. */
+  quote: QuoteSummary | null | undefined;
   onClose: () => void;
   onCompleted: () => void;
 }
 
-export function CompletionForm({ event, price, onClose, onCompleted }: CompletionFormProps) {
+export function CompletionForm({ event, price, quote, onClose, onCompleted }: CompletionFormProps) {
   const { format } = useMoney();
   // Wider than the event's list: a chosen quote can pay for more than was planned.
   const needed = event.cost_categories ?? event.needed_categories;
-  const [draft, setDraft] = useState<CompletionDraft>(() => startDraft(needed, price, format));
+  const [own, setOwn] = useState<CompletionDraft>(() => startDraft(needed, price, format));
+  // Kept apart until the planner changes it, so a quote saved in another tab still arrives here.
+  const draft: CompletionDraft = { ...own, charged: own.charged ?? suggestCharge(quote, price, format) };
   const [checked, setChecked] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const complete = useCompleteEvent(event.id, onCompleted);
@@ -39,7 +45,7 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
     Boolean(draft[category] || fieldMessage(complete.error, `costs.${category}`)) || needed.includes(category);
   const rows = CATEGORIES.filter(isAsked);
   const unplanned = CATEGORIES.filter((category) => !isAsked(category));
-  const hasSuggestions = Object.values(draft).some((cost) => cost.suggested);
+  const sources = suggestionSources(draft, quote);
   const { problems } = checkCompletion(draft, needed);
 
   useEffect(() => {
@@ -51,17 +57,17 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
   }
 
   function type(key: CostKey, text: string) {
-    setDraft((now) => ({ ...now, [key]: typeCost(now[key], text) }));
+    setOwn((now) => ({ ...now, [key]: typeCost(now[key] ?? draft[key], text) }));
   }
 
   function confirm(key: CostKey) {
-    setDraft((now) => ({ ...now, [key]: { text: now[key]?.text ?? "", suggested: false } }));
+    setOwn((now) => ({ ...now, [key]: { text: draft[key]?.text ?? "", suggested: false } }));
     // The pressed button goes away, and this field is the thing it was about.
     focusOn(`[name="${key}"]`);
   }
 
   function addRow(category: Category) {
-    setDraft((now) => ({ ...now, [category]: { text: "", suggested: false } }));
+    setOwn((now) => ({ ...now, [category]: { text: "", suggested: false } }));
   }
 
   function handleSubmit(submitted: FormEvent) {
@@ -81,10 +87,10 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
   return (
     <form ref={form} method="post" noValidate onSubmit={handleSubmit} className="mt-s6 max-w-[46rem]">
       <h2 tabIndex={-1} className="outline-none">What did it cost?</h2>
-      {hasSuggestions && (
+      {sources.length > 0 && (
         <p className="mt-2 text-pencil">
-          <span className="pencil">Dotted</span> amounts are suggestions from your price. Confirm each
-          one, or type the real amount.
+          <span className="pencil">Dotted</span> amounts are suggestions from {sources.join(" and ")}. Confirm
+          each one, or type the real amount.
         </p>
       )}
       <div className="mt-4 border-t-2 border-ink">
@@ -134,6 +140,17 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
       </div>
     </form>
   );
+}
+
+/** Where the amounts come from that still wait for a yes. */
+function suggestionSources(draft: CompletionDraft, quote: QuoteSummary | null | undefined): string[] {
+  const { charged, ...costs } = draft;
+  const chargeWaits = charged?.suggested ?? false;
+  const fromPrice = Object.values(costs).some((cost) => cost.suggested) || (chargeWaits && !quote);
+  return [
+    ...(fromPrice ? ["your price"] : []),
+    ...(chargeWaits && quote ? [`client quote ${quote.version}`] : []),
+  ];
 }
 
 /** In the order of the screen, where the charge comes last. */

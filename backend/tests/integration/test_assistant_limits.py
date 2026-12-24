@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 from langchain_core.exceptions import ModelRateLimitError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.ai import assistant_graph
 from app.models import AssistantRun, Event
@@ -82,7 +82,15 @@ async def test_running_questions_are_limited(app, planner_client, event):
 
 async def test_a_run_that_lost_its_server_does_not_block(app, planner_client, event):
     use_chat(app, FakeChat("Yes"))
-    await add_running(app, event.id, timedelta(seconds=121))
+    # At its limit, but it may still be saving its end.
+    await add_running(app, event.id, timedelta(seconds=179))
+    assert (await look(planner_client, event.id))["runs"][0]["status"] == "running"
+    assert refusal(await send(planner_client, event.id)) == (409, "question_running")
+    async with app.state.test_sessions() as session:
+        await session.execute(delete(AssistantRun))
+        await session.commit()
+
+    await add_running(app, event.id, timedelta(seconds=181))
     [lost] = (await look(planner_client, event.id))["runs"]
     assert (lost["status"], lost["failure"]["code"]) == ("failed", "stopped")
     assert (await ask(planner_client, event.id))[-1][0] == "done"

@@ -80,11 +80,11 @@ async def _known_events(session: AsyncSession, workspace_id: uuid.UUID, days: se
 
 
 async def _lock_past_event(
-    session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID
+    session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID, *stages: Stage
 ) -> Event:
     event = await get_event(session, workspace_id, event_id, lock=True)
-    if event.stage != Stage.COMPLETED:
-        # It exists, but it is not in the list of past events.
+    if event.stage not in stages:
+        # It exists, but it is not over.
         raise AppError(404, "event_not_found", "Past event not found")
     return event
 
@@ -93,7 +93,7 @@ async def replace_past_event(
     session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID, item: PastEventIn
 ) -> Event:
     """Correct a completed event. Saved client quotes are copies, so they stay as they were."""
-    event = await _lock_past_event(session, workspace_id, event_id)
+    event = await _lock_past_event(session, workspace_id, event_id, Stage.COMPLETED)
     for name, value in item.model_dump(exclude={"costs"}).items():
         setattr(event, name, value)
     # A finished event needs exactly what it has a cost for, as when it was first added.
@@ -109,7 +109,9 @@ async def replace_past_event(
 async def delete_past_event(
     session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID
 ) -> None:
-    event = await _lock_past_event(session, workspace_id, event_id)
+    """Completed or cancelled ones. An event that is still going on has to be cancelled first."""
+    over = (Stage.COMPLETED, Stage.CANCELLED)
+    event = await _lock_past_event(session, workspace_id, event_id, *over)
     quotes = select(ClientQuote.id).where(
         ClientQuote.workspace_id == workspace_id, ClientQuote.event_id == event.id
     )

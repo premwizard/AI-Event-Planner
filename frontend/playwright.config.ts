@@ -31,5 +31,7 @@ export default defineConfig({
     // A demo that is already running is used as it is.
     reuseExistingServer: true,
     timeout: 240_000,
+    // Lets the demo stop its own API, worker and web app. Otherwise they keep running.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
   },
 });

@@ -169,6 +169,20 @@ describe("around the comparison", () => {
     expect(screen.queryByRole("link", { name: "Add a quote" })).not.toBeInTheDocument();
   });
 
+  it("asks for nothing about unread and unchecked quotes of a closed event", async () => {
+    open({
+      "GET /events/e1": eventWith({ stage: "cancelled" }),
+      "GET /events/e1/vendor-quotes": page([summaryWith({ status: "draft", categories: [] })]),
+      "GET /events/e1/documents": page([documentWith({ status: "failed" })]),
+      "GET /events/e1/quote-comparison": comparisonWith({ quotes: [] }),
+    });
+    const list = await screen.findByRole("region", { name: "Not compared" });
+    expect(await within(list).findByRole("link", { name: "Open fork.pdf" })).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: "Open Green Fork" })).toHaveAttribute("href", "/events/e1/quotes/q1");
+    expect(await screen.findByText("No catering quotes.")).toBeInTheDocument();
+    expect(screen.queryByText(/until you choose/)).not.toBeInTheDocument();
+  });
+
   it("offers another try when loading fails", async () => {
     open({
       "GET /events/e1/vendor-quotes": () => {

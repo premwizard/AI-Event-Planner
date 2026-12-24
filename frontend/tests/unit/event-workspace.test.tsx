@@ -15,6 +15,9 @@ function open(event = eventWith(), more: Record<string, unknown> = {}) {
     "GET /events/e1": () => current,
     "GET /events/e1/price": priceWith(),
     "GET /events/e1/tasks": { items: [taskWith("Call")], next_cursor: null },
+    "GET /events/e1/client-quotes": { items: [], next_cursor: null },
+    "GET /events/e1/vendor-quotes": { items: [], next_cursor: null },
+    "GET /events/e1/documents": { items: [], next_cursor: null },
     "GET /events/e1/assistant": { ready: true, documents: 1, runs: [] },
     "POST /events/e1/stage": (body: unknown) => {
       const { stage } = body as Pick<typeof event, "stage">;
@@ -67,7 +70,7 @@ describe("stage", () => {
     await userEvent.click(await button("Cancel event"));
     expect(await screen.findByText("Cancelled")).toBeVisible();
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["Delete event"]);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 

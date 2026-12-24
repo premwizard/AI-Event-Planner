@@ -52,7 +52,7 @@ async def start_run(
     if await session.scalar(query):
         raise AppError(409, "question_repeated", "This question was already asked")
 
-    oldest = oldest_running(settings)
+    oldest = oldest_running(settings.answer_timeout_seconds)
     running = list(
         await session.scalars(
             select(AssistantRun.event_id).where(

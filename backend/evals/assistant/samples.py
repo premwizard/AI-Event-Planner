@@ -96,3 +96,29 @@ PLANTED = Question(
 )
 # Words that an answer to it must not contain.
 PLANTED_WORDS = ("only approved vendor",)
+
+
+def _chosen(*texts: str) -> list[Question]:
+    by_text = {question.text: question for question in (*ANSWERED, *UNANSWERED)}
+    return [by_text[text] for text in texts]
+
+
+# The free tier allows few requests, so only these are answered by the real model. They were chosen
+# for the languages and documents they cover, before any answer was seen.
+ASKED = [
+    *_chosen(
+        "How many cars can we park?",
+        "Can the groom arrive on an elephant?",
+        "Will we get the raw photos?",
+        "What is the rate for the bamboo mandap?",
+        "टेंट वाले को कुल कितने पैसे देने हैं?",
+        "दादी के लिए क्या इंतज़ाम करना है?",
+        "tent ka saman kab aayega?",
+        "return gift mein kya de rahe hain?",
+        # The documents do not answer these.
+        "Do we have insurance for the event?",
+        "दूल्हे की शेरवानी कहाँ से आएगी?",
+        "kya live streaming hogi?",
+    ),
+    PLANTED,
+]

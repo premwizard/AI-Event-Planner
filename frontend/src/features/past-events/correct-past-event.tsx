@@ -1,18 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { Button } from "@/components/button";
-import { Dialog } from "@/components/dialog";
 import { LoadingLines } from "@/components/loading-lines";
 import { Notice } from "@/components/notice";
 import { PageHeading } from "@/components/page-heading";
 import { TextLink } from "@/components/text-link";
 import { useEventQuery, type EventRecord } from "@/features/event-workspace/event-api";
 import { eventPath } from "@/features/events/event-queries";
-import { ApiError, failureText, hasCode, messageFor } from "@/lib/api-error";
+import { ApiError, messageFor } from "@/lib/api-error";
 import { isRedirecting } from "@/lib/query";
-import { PAST_EVENTS_PATH, useCorrectPastEvent, useDeletePastEvent } from "./past-event-api";
+import { DeleteEvent } from "./delete-event";
+import { PAST_EVENTS_PATH, useCorrectPastEvent } from "./past-event-api";
 import { PastEventForm } from "./past-event-form";
 
 export function CorrectPastEvent({ eventId }: { eventId: string }) {
@@ -45,17 +44,7 @@ export function CorrectPastEvent({ eventId }: { eventId: string }) {
 
 function CorrectForm({ event }: { event: EventRecord }) {
   const router = useRouter();
-  const [asking, setAsking] = useState(false);
   const correct = useCorrectPastEvent(event.id);
-  const remove = useDeletePastEvent(event.id);
-  const inUse = hasCode(remove.error, "past_event_in_use");
-
-  function ask(open: boolean) {
-    // Deleting cannot be stopped half way, so the question stays until there is an answer.
-    if (remove.isPending || remove.isSuccess) return;
-    remove.reset();
-    setAsking(open);
-  }
 
   return (
     <>
@@ -69,41 +58,10 @@ function CorrectForm({ event }: { event: EventRecord }) {
         otherAction={
           <>
             <TextLink href={eventPath(event.id)} look="plain">Cancel</TextLink>
-            <Button look="plain" className="ml-auto text-late" onClick={() => ask(true)}>Delete event</Button>
+            <DeleteEvent event={event} className="ml-auto" />
           </>
         }
       />
-      <Dialog
-        open={asking}
-        onOpenChange={ask}
-        title={inUse ? "This event has to stay" : `Delete ${event.name}?`}
-        description={
-          inUse
-            ? "It has client quotes, which would be lost with it. You can still correct its numbers."
-            : "Its costs will no longer count towards your prices. This cannot be undone."
-        }
-        actions={
-          inUse ? (
-            <Button onClick={() => ask(false)}>Close</Button>
-          ) : (
-            <>
-              <Button
-                busy={(remove.isPending || remove.isSuccess) && "Deleting"}
-                onClick={() =>
-                  remove.mutate(undefined, { onSuccess: () => router.push(PAST_EVENTS_PATH) })
-                }
-              >
-                Delete event
-              </Button>
-              <Button look="plain" onClick={() => ask(false)}>Keep event</Button>
-            </>
-          )
-        }
-      >
-        {remove.isError && !inUse && !isRedirecting(remove.error) && (
-          <p role="alert" className="font-bold text-late">{failureText("Not deleted.", remove.error)}</p>
-        )}
-      </Dialog>
     </>
   );
 }

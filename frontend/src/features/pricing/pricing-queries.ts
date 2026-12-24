@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { eventKeys } from "@/features/events/event-queries";
 import { apiFetch, type Schemas } from "@/lib/api";
 import { readAmount } from "./price-draft";
@@ -19,6 +19,7 @@ export const priceKeys = {
     [...eventKeys.one(eventId), "price-preview", body] as const,
   suggestions: (eventId: string) => [...eventKeys.one(eventId), "price-suggestions"] as const,
   quotes: (eventId: string) => [...eventKeys.one(eventId), "client-quotes"] as const,
+  latestQuote: (eventId: string) => [...priceKeys.quotes(eventId), "latest"] as const,
   print: (quoteId: string) => ["client-quote-print", quoteId] as const,
 };
 
@@ -81,3 +82,12 @@ export const priceQuery = (eventId: string) =>
     // Estimates also change with past events and settings, so opening the screen always checks.
     staleTime: 0,
   });
+
+/** What the client was told last. `data` is null when there is no client quote yet. */
+export function useLatestQuote(eventId: string) {
+  return useQuery({
+    queryKey: priceKeys.latestQuote(eventId),
+    queryFn: async ({ signal }): Promise<QuoteSummary | null> =>
+      (await pricingApi.quotes(eventId, 1, null, signal)).items[0] ?? null,
+  });
+}

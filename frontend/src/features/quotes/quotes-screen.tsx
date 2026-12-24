@@ -53,7 +53,7 @@ export function QuotesScreen({ eventId, wanted }: QuotesScreenProps) {
         </div>
       ) : category && quotes.data ? (
         <>
-          <UncheckedQuotes eventId={eventId} quotes={all} />
+          <UncheckedQuotes eventId={eventId} quotes={all} readOnly={!open} />
           <CategoryNav eventId={eventId} categories={offered} current={category} quoted={quoted} />
           <CategoryQuotes key={category} eventId={eventId} category={category} quotes={all} choices={choices} readOnly={!open} />
         </>
@@ -117,7 +117,9 @@ function CategoryQuotes({ eventId, category, quotes, choices, readOnly }: Catego
     );
   }
   const failures = <ChoiceFailures failed={choices.failed} quotes={quotes} />;
-  if (comparison.quotes.length === 0) return <>{failures}<NoQuotes comparison={comparison} /></>;
+  if (comparison.quotes.length === 0) {
+    return <>{failures}<NoQuotes comparison={comparison} readOnly={readOnly} /></>;
+  }
 
   // The bar shows both: the comparison knows what is paid twice.
   const outdated = [price, compared].filter(didNotLoad);
@@ -158,9 +160,10 @@ function didNotLoad({ data, error, errorUpdateCount }: LoadState | ReturnType<ty
   return error ? !isRedirecting(error) : !data && errorUpdateCount > 0;
 }
 
-function NoQuotes({ comparison }: { comparison: Comparison }) {
+function NoQuotes({ comparison, readOnly }: { comparison: Comparison; readOnly: boolean }) {
   const { format } = useMoney();
   const name = CATEGORY_NAMES[comparison.category].toLowerCase();
+  if (readOnly) return <p className="mt-6 text-lead">No {name} quotes.</p>;
   return (
     <p className="mt-6 max-w-[34rem] text-lead">
       No {name} quotes to compare yet.{" "}

@@ -201,3 +201,28 @@ async def test_the_last_try_waits_for_the_database(planner_client, app, document
     await tasks.read_document(context, str(document_id))
     after = await look(planner_client, document)
     assert (after["status"], after["failure"]["code"]) == ("failed", "interrupted")
+
+
+async def test_a_closed_events_quote_is_not_sent_to_the_model(planner_client, app, event, document):
+    model = FakeModel()
+    await planner_client.post(f"/events/{event.id}/stage", json={"stage": "cancelled"})
+    await read_with(app, model, document["id"])
+    after = await look(planner_client, document)
+    assert (after["failure"]["code"], after["quote_id"], model.prompts) == (
+        "event_closed",
+        None,
+        [],
+    )
+
+
+async def test_no_draft_is_kept_when_the_event_closes_meanwhile(
+    planner_client, app, event, document
+):
+    class Cancelling(FakeModel):
+        async def ainvoke(self, messages):
+            await planner_client.post(f"/events/{event.id}/stage", json={"stage": "cancelled"})
+            return await super().ainvoke(messages)
+
+    await read_with(app, Cancelling(), document["id"])
+    after = await look(planner_client, document)
+    assert (after["failure"]["code"], after["quote_id"]) == ("event_closed", None)

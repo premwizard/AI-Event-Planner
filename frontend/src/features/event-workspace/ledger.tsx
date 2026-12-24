@@ -5,14 +5,16 @@ import { Button } from "@/components/button";
 import { Figure } from "@/components/figure";
 import { LoadingLines } from "@/components/loading-lines";
 import { TextLink } from "@/components/text-link";
-import { documentsPath } from "@/features/documents/document-api";
 import { pricePath } from "@/features/events/event-queries";
+import { printPath, useLatestQuote } from "@/features/pricing/pricing-queries";
 import { quotesPath } from "@/features/quotes/quote-api";
 import { messageFor } from "@/lib/api-error";
 import { classNames } from "@/lib/class-names";
 import { CATEGORIES, CATEGORY_NAMES } from "@/lib/event-names";
 import { isRedirecting } from "@/lib/query";
+import { useMoney } from "@/lib/use-money";
 import { usePriceQuery, type EventRecord, type Price } from "./event-api";
+import { EventPapers } from "./event-papers";
 import { leftOut, lineCertainty, pastEventCount, priceCertainty } from "./ledger-words";
 
 const ROW = "grid grid-cols-[112px_minmax(0,1fr)_auto] items-baseline gap-x-4 max-narrow:grid-cols-[minmax(0,1fr)_auto]";
@@ -24,15 +26,7 @@ export function PriceLedger({ event, closed }: { event: EventRecord; closed: boo
   const { data: price, error, refetch, isFetching } = usePriceQuery(event.id);
   return (
     <section aria-labelledby="money">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 id="money">Vendors and budget</h2>
-        {!closed && (
-          <div className="-my-2 flex gap-x-4">
-            <TextLink look="plain" href={quotesPath(event.id)}>Vendor quotes</TextLink>
-            <TextLink look="plain" href={documentsPath(event.id)}>Documents</TextLink>
-          </div>
-        )}
-      </div>
+      <LedgerHead title="Vendors and budget" eventId={event.id} closed={closed} />
       {price ? (
         <PriceLines price={price} eventId={event.id} closed={closed} />
       ) : error && !isRedirecting(error) ? (
@@ -46,6 +40,15 @@ export function PriceLedger({ event, closed }: { event: EventRecord; closed: boo
         </div>
       )}
     </section>
+  );
+}
+
+function LedgerHead({ title, eventId, closed }: { title: string; eventId: string; closed: boolean }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+      <h2 id="money">{title}</h2>
+      <EventPapers eventId={eventId} closed={closed} />
+    </div>
   );
 }
 
@@ -78,7 +81,7 @@ function PriceLines({ price, eventId, closed }: { price: Price; eventId: string;
       )}
       <div className={classNames(ROW, "items-center! pt-3")}>
         <dt className="font-bold">Client price</dt>
-        <dd className="max-narrow:col-span-2 max-narrow:row-start-2 max-narrow:mt-3 max-narrow:empty:hidden">
+        <dd className="max-narrow:col-span-2 max-narrow:row-start-3 max-narrow:mt-3 max-narrow:empty:hidden">
           {!closed && (
             <TextLink
               href={pricePath(eventId)}
@@ -92,8 +95,23 @@ function PriceLines({ price, eventId, closed }: { price: Price; eventId: string;
         <dd className={classNames(AMOUNT, total !== null && "font-narrow text-[2.25rem] leading-none")}>
           {total === null ? <NoPrice /> : <Total value={total} pencil={certainty === "pencil"} />}
         </dd>
+        <LatestQuote eventId={eventId} />
       </div>
     </dl>
+  );
+}
+
+/** What the client was told last. The live price above it can have moved on since then. */
+function LatestQuote({ eventId }: { eventId: string }) {
+  const { data: quote } = useLatestQuote(eventId);
+  const { format } = useMoney();
+  if (!quote) return null;
+  return (
+    <dd className="col-span-full row-start-2 text-right">
+      <TextLink look="plain" href={printPath(quote.id, eventId)} className="text-pencil">
+        Quote {quote.version}: {format(quote.total)}
+      </TextLink>
+    </dd>
   );
 }
 
@@ -102,7 +120,7 @@ export function FinalLedger({ event, action }: { event: EventRecord; action: Rea
   const paid = CATEGORIES.filter((category) => event.costs[category] !== undefined);
   return (
     <section aria-labelledby="money">
-      <h2 id="money">What it cost</h2>
+      <LedgerHead title="What it cost" eventId={event.id} closed />
       <dl className="mt-4 border-t-2 border-ink">
         {paid.map((category) => (
           <Line key={category} name={CATEGORY_NAMES[category]}>

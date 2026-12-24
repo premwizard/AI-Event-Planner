@@ -5,6 +5,7 @@ import secrets
 from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
+from langsmith import tracing_context
 from pydantic import BaseModel, ValidationError
 
 from app.ai.models import AIError, explain_failure
@@ -78,7 +79,9 @@ async def extract_quote(model: BaseChatModel, pages: list[PageText]) -> QuoteRea
     reader = model.with_structured_output(QuoteReading, include_raw=True)
     for _ in range(TRIES):
         try:
-            answer = await reader.ainvoke(_messages(pages))
+            # Tracing would send the quote to another service, whatever the environment says.
+            with tracing_context(enabled=False):
+                answer = await reader.ainvoke(_messages(pages))
         except (OutputParserException, ValidationError):
             continue
         except Exception as error:

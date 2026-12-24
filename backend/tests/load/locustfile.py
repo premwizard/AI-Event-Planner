@@ -60,6 +60,8 @@ class Asker(FastHttpUser):
     """Keeps one answer streaming all the time."""
 
     fixed_count = config.ANSWERS
+    # With none wanted, Locust would otherwise start some of them all the same.
+    abstract = config.ANSWERS == 0
     wait_time = between(0, 1)
 
     def on_start(self):
@@ -114,9 +116,7 @@ def report(environment, **_):
     if config.ANSWERS:
         done = answers.num_requests - answers.num_failures if answers else 0
         seconds = answers.median_response_time / 1000 if answers else 0
-        print(
-            f"{config.ANSWERS} answers streaming beside them: {done} finished, {seconds:.1f} s each."
-        )
+        print(f"{config.ANSWERS} answers at a time beside them: {done} done, {seconds:.1f} s each.")
         passed = passed and done > 0 and answers.num_failures == 0
     print("RESULT: targets met" if passed else "RESULT: TARGETS MISSED")
     environment.process_exit_code = 0 if passed else 1

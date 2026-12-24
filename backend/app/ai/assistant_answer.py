@@ -36,7 +36,7 @@ from app.services.document_reader import clean_text
 from app.services.search import FoundPassage
 
 SEARCH = "search_documents"
-# After a decision the planner waits for this, and the decision itself is already saved.
+# The planner waits for work on the saved graph, and everything that matters is saved by then.
 FINISH_SECONDS = 5
 
 
@@ -60,6 +60,8 @@ class Draft:
         self._cited = CitedText()
         self._searched = False
         self._other_results = False
+        # Whether the screen shows text that the next request replaces.
+        self._shown = False
 
     @property
     def _nothing_found(self) -> bool:
@@ -72,10 +74,12 @@ class Draft:
             case {"type": "request"}:
                 # Text before a tool was only the model thinking aloud.
                 self._cited = CitedText()
+                # Only when no tool did it: the model asked for one that does not exist.
+                return self._step("") if self._shown else None
             case {"type": "text", "text": text}:
                 return self._show(self._cited.add(text))
             case {"type": "tool", "tool": tool}:
-                return StreamEvent("step", {"tool": tool, "documents": self._documents})
+                return self._step(tool)
             case {"type": "result", "tool": tool, "worked": worked}:
                 if tool == SEARCH and worked:
                     self._searched = True
@@ -88,9 +92,17 @@ class Draft:
     def finish(self) -> StreamEvent | None:
         return self._show(self._cited.finish())
 
+    def _step(self, tool: str) -> StreamEvent:
+        """The screen drops the text shown so far."""
+        self._shown = False
+        return StreamEvent("step", {"tool": tool, "documents": self._documents})
+
     def _show(self, text: str) -> StreamEvent | None:
         # The fixed sentence will take the place of whatever the model writes now.
-        return StreamEvent("text", {"text": text}) if text and not self._nothing_found else None
+        if not text or self._nothing_found:
+            return None
+        self._shown = True
+        return StreamEvent("text", {"text": text})
 
     def answer(self) -> str:
         if self._nothing_found:
@@ -136,9 +148,12 @@ async def answer_question(
     except (asyncio.CancelledError, GeneratorExit):
         # The tab was closed or the server stops.
         await _fail(scope, run, STOPPED)
+        await _forget_graph(parts, run.id)
         raise
     except Exception as error:
         ended = await _fail(scope, run, _code_of(error))
+    if ended.status != RunStatus.WAITING:
+        await _forget_graph(parts, run.id)
     name = "failed" if ended.status == RunStatus.FAILED else "done"
     yield StreamEvent(name, {"run": ended.model_dump(mode="json")})
 
@@ -156,8 +171,16 @@ async def _run_graph(
             durability="exit",
         )
         async with aclosing(updates):
-            async for update in updates:
-                yield update
+            finished = False
+            try:
+                async for update in updates:
+                    finished = update["type"] == "finished"
+                    yield update
+            except Exception as error:
+                # Only saving the graph comes after this, and nobody will continue it.
+                if not finished:
+                    raise
+                log_crash({}, error)
 
 
 def _config(run_id: uuid.UUID) -> dict:
@@ -176,17 +199,38 @@ def _code_of(error: Exception) -> str:
 
 async def _fail(scope: ToolScope, run: AssistantRun, code: str) -> RunOut:
     try:
+        return await _save_failure(scope, run, code)
+    except asyncio.CancelledError:
+        # The tab was closed in this very moment. Without a second try the run would stay
+        # "running" and block the next question.
+        await _save_failure(scope, run, code)
+        raise
+
+
+async def _save_failure(scope: ToolScope, run: AssistantRun, code: str) -> RunOut:
+    try:
         return await end_run(scope.sessions, run, RunStatus.FAILED, failure=code)
     except Exception as error:
         log_crash({}, error)
         return unsaved_failure(run, code)
 
 
+async def _forget_graph(parts: AssistantParts, run_id: uuid.UUID) -> None:
+    """The cleanup does it when this fails."""
+    try:
+        async with asyncio.timeout(FINISH_SECONDS):
+            await parts.checkpointer.adelete_thread(str(run_id))
+    except Exception as error:
+        log_crash({}, error)
+
+
 async def finish_waiting_run(parts: AssistantParts, run_id: uuid.UUID) -> None:
     """Lets the graph go on after the last decision. It ends without asking the model."""
     graph = build_graph(None, [], parts.checkpointer)
     with tracing_context(enabled=False):
-        await graph.ainvoke(Command(resume=True), _config(run_id), durability="exit")
+        # Another decision at the same moment may have ended it. Resuming would start it anew.
+        if (await graph.aget_state(_config(run_id))).next:
+            await graph.ainvoke(Command(resume=True), _config(run_id), durability="exit")
 
 
 async def after_decision(
@@ -202,5 +246,6 @@ async def after_decision(
             await finish_waiting_run(parts, run_id)
             async with sessions() as session:
                 await close_decided(session, run_id)
+        await _forget_graph(parts, run_id)
     except Exception as error:
         log_crash({}, error)

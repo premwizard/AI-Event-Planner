@@ -30,7 +30,7 @@ function suggest(amount: string | null | undefined, format: (amount: string) => 
   return amount ? { text: format(amount), suggested: true } : BLANK;
 }
 
-/** `price` is undefined when it could not be loaded. The planner can still type every number. */
+/** The costs only. `price` is undefined when it could not be loaded. The planner can still type every number. */
 export function startDraft(
   needed: Category[],
   price: PriceAmounts | undefined,
@@ -40,8 +40,20 @@ export function startDraft(
   for (const category of CATEGORIES.filter((item) => needed.includes(item))) {
     draft[category] = suggest(price?.lines.find((line) => line.category === category)?.amount, format);
   }
-  draft.charged = suggest(price?.total, format);
   return draft;
+}
+
+/**
+ * The client agreed to the latest quote, and the live price can have changed since. `quote` is null
+ * when there is none, and undefined when it did not load: then no amount is safe to suggest.
+ */
+export function suggestCharge(
+  quote: { total: string } | null | undefined,
+  price: PriceAmounts | undefined,
+  format: (amount: string) => string,
+): CostDraft {
+  if (quote === undefined) return BLANK;
+  return suggest(quote ? quote.total : price?.total, format);
 }
 
 /** Tidying "7560" into "7,560" when leaving a field is not a decision, so it confirms nothing. */

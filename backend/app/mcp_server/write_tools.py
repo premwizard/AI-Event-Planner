@@ -45,7 +45,9 @@ def add_write_tools(server: MCPServer, scope: ToolScope) -> None:
     async def propose_message(recipient: Name, body: MessageText) -> str:
         """Suggests the text of a message to a client or vendor. This only suggests: the planner
         must approve the draft, and it is never sent from here. Use it when the planner asks
-        for a message, a reply or a reminder to somebody."""
+        for a message, a reply or a reminder to somebody. A client never sees what vendors
+        charge, the cost, the planner's markup or fee, so leave these out of a message to a
+        client. The total of a saved client quote may be named."""
         content = MessageContent(recipient=recipient, body=body)
         return await suggest(ProposalKind.MESSAGE_DRAFT, content)
 

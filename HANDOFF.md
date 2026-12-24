@@ -1,16 +1,16 @@
 # Handoff: Event Planner Copilot
 
-State on 24 December 2026, late evening. Phases 1 to 3 are built and reviewed; Phase 4 is next.
+State on 25 December 2026. All five phases are built and reviewed. The owner's review is next.
 
 To continue, open this folder in Claude Code and send:
 
-> Read HANDOFF.md and continue the build from "Next steps". Follow the owner's rules in it.
+> Read HANDOFF.md and continue from "Next steps". Follow the owner's rules in it.
 
 ## What this is
 
 A SaaS for event planners: build a price from vendor costs and similar past events, produce a printable client quote, and
-follow an event to completion. Vendor quotes are read with AI and compared. Coming next (Phase 4): contract search with
-sources, and an assistant that asks for approval before changing anything.
+follow an event to completion. Vendor quotes are read with AI and compared. Contracts and notes can be searched, and an
+assistant answers with its sources and asks for approval before it saves anything.
 
 Stack: Python 3.12, FastAPI, SQLAlchemy, Postgres; Next.js 16, React 19, Tailwind 4; LangChain, LangGraph, MCP; login built
 into the API; Gemini free tier. Everything must be free to use.
@@ -19,7 +19,8 @@ into the API; Gemini free tier. Everything must be free to use.
 
 - Go through all phases without stopping. Send a short note when each phase is complete. The owner reviews at the end,
   after a final check of the whole project.
-- Two agents at a time, never on the same files (asked for on 24 December).
+- Save time and tokens (asked for on 25 December): work directly, at most one agent for a large separate piece, one review
+  per feature, and the full test suites once at the end. After a usage limit, continue without asking.
 - The owner manages git. Claude does not commit, push or create repositories.
 - Simple, clean, commented code. No file over 300 lines. Tests for everything.
 - No hard-coded URLs, keys or model names; use env files. Handle CORS.
@@ -35,23 +36,27 @@ into the API; Gemini free tier. Everything must be free to use.
 | 1. Backend and pricing | Complete, reviewed |
 | 2. Web app | Complete, reviewed |
 | 3. Vendor quotes with AI | Complete, reviewed. Never tried with a real Gemini key |
-| 4. Search, MCP and assistant | Being built. State: `.superpowers/sdd/phase-4/progress.md` |
-| 5. Load test, sample data, docs, final check | Not planned or started |
+| 4. Search, MCP and assistant | Complete, reviewed. Never tried with a real Gemini key |
+| 5. Load test, sample data, docs, final check | Complete |
+
+Last full run, 25 December: 2,440 backend tests, 622 web tests and 24 browser tests pass. The load test meets its targets
+with 50 users and 10 answers at a time ([results](docs/testing.md)).
 
 - Accounts are in the app's own database. Supabase is no longer used; notes that mention it are out of date.
 - Files are stored in a local folder (`STORAGE_FOLDER`).
-- Postgres 15 or newer is required. Phase 4 needs Postgres 18 with pgvector.
-- After an update, run `uv run alembic upgrade head`. Quotes read before 24 December, 22:45 should be read again, because the
+- Postgres 15 or newer is required. Searching documents needs the pgvector extension; Postgres 18 was tested.
+- `backend/.env` needs `EMBEDDING_MODEL`; copy the line from `.env.example`.
+- After an update, run `uv run alembic upgrade head`, then `uv run python -m app.jobs.reindex` once for documents uploaded
+  before search existed. Quotes read before 24 December, 22:45 should be read again, because the
   currency rules changed.
-- Nothing has been tried with a real Gemini key. Add one to `backend/.env` and run `uv run python -m evals.quotes.run`
-  in `backend/`.
 
 ## Next steps
 
-1. **Phase 4:** follow `docs/superpowers/plans/2026-12-24-search-and-assistant.md`, Tasks 1 to 10 in order, each with a review.
-   Read `.superpowers/sdd/phase-4/progress.md` first.
-2. **Phase 5:** write the plan, then the full load test, sample data, docs and the final check.
-3. **Final check** of the whole project, with the list at the end of this file.
+1. **The owner looks at the app** (demo, below) and decides on the list at the end of this file.
+2. **Try a real Gemini key.** Put it in `backend/.env` and run in `backend/`: `uv run python -m evals.quotes.run` and
+   `uv run python -m evals.assistant.run`. Each takes several minutes on the free tier.
+3. **The owner commits the work.**
+4. Later products: a property manager assistant, then an assistant for local businesses.
 
 ## Where things are
 
@@ -62,7 +67,7 @@ into the API; Gemini free tier. Everything must be free to use.
 | `design/` | Mockups and design direction |
 | `.superpowers/sdd/2026-12-24-backend-foundation-and-pricing/` | Phase 1 log, rules, reports, `phase-review-fixes.md` and its report |
 | `.superpowers/sdd/phase-2/` | Phase 2 log, rules, reports, `web-fix-round.md`, `demo-stack.md` |
-| `.superpowers/sdd/phase-3/`, `phase-4/` | Logs, rules (`resume-rules.md`), reviews and reports |
+| `.superpowers/sdd/phase-3/`, `phase-4/`, `phase-5/` | Logs, rules (`resume-rules.md`), reviews and reports |
 
 `.superpowers/` is a hidden folder and is ignored by git. It is in the handoff zip but not in a clone. Decisions are the
 lines starting with "Ruling" in each `progress.md`. Some notes mention paths on the old computer; ignore those.
@@ -101,6 +106,8 @@ Reading vendor quotes needs a Gemini key and the worker (`docs/setup.md`). Put k
 - There is no "forgot password" email. Creating accounts has no hourly limit and shows whether an address has one.
 - Large attacks need protection in front of the app. During one, an owner on a new network can be locked out.
 - Behind a proxy, uvicorn needs `--forwarded-allow-ips`. Inline scripts are still allowed by the content security policy.
+- `/docs` and `/openapi.json` can be read without signing in.
+- Known vulnerabilities in the dependencies were not checked.
 - Google may use what is sent to the free Gemini tier, so use sample data only.
 
 **Prices**
@@ -121,9 +128,20 @@ Reading vendor quotes needs a Gemini key and the worker (`docs/setup.md`). Put k
 - A failed save shows only when the form is opened again.
 - After a lost reply, typing a different quote over the returned one changes the saved one.
 
+**Search and assistant**
+- Search shows the closest passages even when none answers the question (10 of 12 such questions in a test). The right page
+  was found for 27 of 30 questions that have an answer.
+- The assistant can only suggest changes, but its text could still claim that something was approved.
+- Messages for clients are told to leave out costs and markup. No real model has been tried on this.
+- An answer keeps its words after the document it came from is deleted.
+- If an answer is lost, that event takes no new question for up to three minutes.
+- The search model uses 0.7 to 1.1 GB in the API and again in the worker while busy, about 160 MB after 10 idle minutes.
+- An offer's last day ends by UTC, up to 5.5 hours late in India.
+
 **Other**
 - Workspaces made under the old Supabase login can't be reached by new accounts.
 - 12 test cases were changed to the new currency rule with the owner's approval (24 December).
-- One test run used the test database address in `backend/.env` by mistake. Its name must end in `_test`, so app data was safe.
+- Two test runs used the test database address in `backend/.env` by mistake. Its name must end in `_test`, so app data was safe.
 - Phase 4 adds a small Documents screen that has no mockup.
-- Not tested: a real Gemini key, a real scanned PDF, Safari, Firefox, a screen reader, and Windows or Linux after the last fixes.
+- Not tested: a real Gemini key, a real scanned PDF, Safari, Firefox, a screen reader, Windows or Linux after
+  the last fixes, Docker, and running behind a proxy.

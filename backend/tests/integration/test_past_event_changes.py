@@ -125,15 +125,19 @@ async def attempts(client, event_id) -> list:
     return [await client.put(url, json=CORRECTED), await client.delete(url)]
 
 
-@pytest.mark.parametrize("stage", ["inquiry", "cancelled"])
-async def test_only_completed_events_are_past_events(planner_client, event, stage):
-    if stage == "cancelled":
-        body = {"stage": "cancelled"}
-        (await planner_client.post(f"/events/{event.id}/stage", json=body)).raise_for_status()
+async def test_an_event_that_goes_on_is_no_past_event(planner_client, event):
     before = (await planner_client.get(f"/events/{event.id}")).json()
     for r in await attempts(planner_client, event.id):
         assert (r.status_code, r.json()["error"]["code"]) == (404, "event_not_found")
     assert (await planner_client.get(f"/events/{event.id}")).json() == before
+
+
+async def test_a_cancelled_event_can_be_deleted_but_not_corrected(planner_client, event):
+    body = {"stage": "cancelled"}
+    (await planner_client.post(f"/events/{event.id}/stage", json=body)).raise_for_status()
+    corrected, deleted = await attempts(planner_client, event.id)
+    assert (corrected.status_code, deleted.status_code) == (404, 204)
+    assert (await planner_client.get(f"/events/{event.id}")).status_code == 404
 
 
 async def test_another_workspaces_past_event_is_404(planner_client, other_planner_client):

@@ -6,6 +6,7 @@ from langchain_core.exceptions import (
     ModelTimeoutError,
     OutputParserException,
 )
+from langsmith import utils
 from pydantic import SecretStr
 
 from app.ai.models import AIError, build_model, explain_failure
@@ -88,3 +89,23 @@ def test_no_key_means_no_model(database_url):
     key = {"ai_model": "google_genai:some-model", "ai_api_key": SecretStr("not-a-real-key")}
     model = build_model(settings.model_copy(update=key))
     assert "some-model" in model.model
+
+
+async def test_a_quote_is_never_traced(monkeypatch):
+    """A developer's computer often has this set for another project."""
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    utils.get_env_var.cache_clear()
+    seen = []
+
+    class Looking(FakeModel):
+        async def ainvoke(self, messages):
+            seen.append(utils.tracing_is_enabled())
+            return await super().ainvoke(messages)
+
+    try:
+        assert utils.tracing_is_enabled()
+        await extract_quote(Looking(), PAGES)
+    finally:
+        monkeypatch.undo()
+        utils.get_env_var.cache_clear()
+    assert seen == [False]

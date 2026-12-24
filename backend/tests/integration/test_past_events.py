@@ -233,3 +233,10 @@ def test_date_cursor_round_trip():
     assert decode_date_cursor(encode_date_cursor(*position)) == position
     with pytest.raises(AppError):
         decode_date_cursor("bm9uc2Vuc2U")
+
+
+async def test_a_long_list_is_sent_compressed(planner_client):
+    for number in range(12):
+        await add(planner_client, name=f"Event {number}")
+    r = await planner_client.get("/past-events")
+    assert (r.headers["content-encoding"], len(r.json()["items"])) == ("gzip", 12)

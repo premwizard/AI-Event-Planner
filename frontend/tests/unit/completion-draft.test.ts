@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCompletion, startDraft, typeCost } from "@/features/event-workspace/completion-draft";
+import { checkCompletion, startDraft, suggestCharge, typeCost } from "@/features/event-workspace/completion-draft";
 import { leftOut, priceCertainty } from "@/features/event-workspace/ledger-words";
 import { formatMoney } from "@/lib/money";
 import type { Category } from "@/lib/event-names";
@@ -14,9 +14,8 @@ describe("completion draft", () => {
     expect(draft).toEqual({
       venue: { text: "1,45,000", suggested: true },
       catering: { text: "7,560", suggested: true },
-      charged: { text: "1,83,072", suggested: true },
     });
-    const { body, problems } = checkCompletion(draft, needed);
+    const { body, problems } = checkCompletion({ ...draft, charged: suggestCharge(null, priceWith(), format) }, needed);
     expect(body).toBeUndefined();
     expect(Object.keys(problems)).toEqual(["venue", "catering", "charged"]);
   });
@@ -25,9 +24,17 @@ describe("completion draft", () => {
     const gap = priceWith({ lines: [lineWith({ amount: null, basis: "missing" })], total: null });
     expect(startDraft(["venue"], gap, format)).toEqual({
       venue: { text: "", suggested: false },
-      charged: { text: "", suggested: false },
     });
     expect(startDraft(["venue"], undefined, format).venue).toEqual({ text: "", suggested: false });
+  });
+
+  it("suggests what the client was last quoted, and the live price only without a quote", () => {
+    const blank = { text: "", suggested: false };
+    expect(suggestCharge({ total: "230454.00" }, priceWith(), format)).toEqual({ text: "2,30,454", suggested: true });
+    expect(suggestCharge(null, priceWith(), format)).toEqual({ text: "1,83,072", suggested: true });
+    expect(suggestCharge(null, priceWith({ total: null }), format)).toEqual(blank);
+    // The quotes did not load, so the live price could be the wrong amount.
+    expect(suggestCharge(undefined, priceWith(), format)).toEqual(blank);
   });
 
   it("takes typing as a real amount, but not tidying up", () => {

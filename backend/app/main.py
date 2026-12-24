@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.ai.assistant_answer import AssistantParts
 from app.ai.embedding import build_embedder
@@ -77,6 +78,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Added first so it is innermost: its refusals still get a request id and CORS headers.
     app.add_middleware(BodyLimitMiddleware, path_limits=BODY_LIMITS)
     app.add_middleware(RequestContextMiddleware)
+    # A price with its evidence shrinks to a tenth. Streamed answers are left as they are.
+    app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=5)
     # Added last so it is outermost and error replies also carry CORS headers.
     # Login uses a bearer token, not cookies, so credentials stay off.
     app.add_middleware(

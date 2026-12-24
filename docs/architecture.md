@@ -38,12 +38,13 @@ What happens to `GET /events/{id}/price`:
 | `services/` | business rules and queries | filter on the workspace; commit here |
 | `routers/` | endpoints | HTTP only |
 | `jobs/` | the queue, the jobs and the worker | a job may run twice, so it must be safe to repeat |
-| `ai/` | the model, its instructions and the shape of its answer | returns what was read; decides nothing |
+| `ai/` | the models, their instructions, search by meaning and the assistant's steps | reads and suggests; decides nothing |
+| `mcp_server/` | the tools the assistant may use | tied to one event |
 
 ## Data model
 
 The app's tables each have a UUID `id` and a `created_at`. The job queue adds its own
-`procrastinate_` tables.
+`procrastinate_` tables, and the assistant's saved graphs are in the `assistant` schema.
 
 | Table | One row is | Main columns |
 |---|---|---|
@@ -62,6 +63,10 @@ The app's tables each have a UUID `id` and a `created_at`. The job queue adds it
 | `document_pages` | the text of one page | document, number, text |
 | `vendor_quotes` | what a vendor asks | event, document, vendor, status, selected, total, currency, tax, deposit, end of offer, version, request id |
 | `vendor_quote_items` | one line of a vendor quote | quote, category, service, description, amount, source |
+| `document_passages` | a piece of a document for search | document, page, position, text, vector |
+| `assistant_runs` | a question and its answer | event, question, answer, status, failure, request id |
+| `assistant_sources` | a passage an answer points to | run, document, page, number, quote |
+| `assistant_proposals` | a suggested change | run, event, kind, content, status, expiry |
 
 - A past event is an ordinary event in the `completed` stage, so pricing learns from imported
   events and from events finished in the app alike.
@@ -239,10 +244,13 @@ each worker requeues the jobs of workers that have been silent for 30.
    (`app/core/answer_stream.py`), so a closed tab or a stopping server ends the model request and still saves the
    run as `stopped`.
 4. `[1]` marks become sources only for passages the model was given in this answer. If every search was empty and
-   no other tool was used, the answer is always "Your documents do not say."
-5. After a suggestion the graph is saved and pauses. The stored suggestion decides, not the graph: approving works
+   no other tool was used, the answer is always "Your documents do not say." An answer that was cut off, or is
+   longer than `MAX_ANSWER`, ends as failed.
+5. After a suggestion the graph is saved, without any texts, and pauses. If another suggestion of the same round
+   was refused, the model hears of it first and writes its text again. The stored suggestion decides, not the graph: approving works
    without the model, and also when the graph cannot go on.
-6. The worker cleans up at its start and every hour: old suggestions, runs of a stopped server, saved graphs.
+6. The worker cleans up at its start and every hour: old suggestions, runs of a stopped server, and saved
+   graphs that were not deleted when their run ended.
 
 LangSmith tracing is always off, and logs hold neither questions nor answers.
 

@@ -1,7 +1,5 @@
 """Ends what nobody finished: old suggestions, runs of a stopped server, and saved graphs."""
 
-from datetime import timedelta
-
 from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -10,11 +8,9 @@ from app.models.assistant import AssistantRun
 from app.models.base import utc_now
 from app.models.enums import RunStatus
 from app.services.assistant_runs import close_decided
-from app.services.assistant_views import STOPPED
+from app.services.assistant_views import STOPPED, oldest_running
 from app.services.proposals import expire_proposals
 
-# An answer that reaches its time limit still has to be saved.
-SAVING = timedelta(minutes=1)
 CHECKPOINT_TABLES = ("checkpoint_writes", "checkpoint_blobs", "checkpoints")
 
 
@@ -28,10 +24,13 @@ async def clean_up(sessions: async_sessionmaker[AsyncSession], answer_timeout: f
 
 
 async def _end_stale_runs(session: AsyncSession, answer_timeout: float) -> None:
-    oldest = utc_now() - timedelta(seconds=answer_timeout) - SAVING
+    oldest = oldest_running(answer_timeout)
     await session.execute(
         update(AssistantRun)
-        .where(AssistantRun.status == RunStatus.RUNNING, AssistantRun.created_at <= oldest)
+        .where(
+            AssistantRun.status == RunStatus.RUNNING,
+            AssistantRun.created_at <= oldest,
+        )
         .values(status=RunStatus.FAILED, failure=STOPPED, updated_at=utc_now())
         .execution_options(synchronize_session=False)
     )
@@ -39,7 +38,8 @@ async def _end_stale_runs(session: AsyncSession, answer_timeout: float) -> None:
 
 
 async def _delete_checkpoints(session: AsyncSession) -> None:
-    """Also those of deleted runs. A run is always stored before its first checkpoint."""
+    """Normally gone when a run ends. This finds the rest, also those of deleted runs.
+    A run is always stored before its first checkpoint."""
     for table in CHECKPOINT_TABLES:
         await session.execute(
             text(

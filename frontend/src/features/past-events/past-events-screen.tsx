@@ -7,8 +7,10 @@ import { PageHeading } from "@/components/page-heading";
 import { TextLink } from "@/components/text-link";
 import { messageFor } from "@/lib/api-error";
 import { isRedirecting } from "@/lib/query";
+import { CancelledEvents } from "./cancelled-events";
 import { PAST_EVENTS_PATH, usePastEvents } from "./past-event-api";
 import { PastEventRows } from "./past-event-rows";
+import { ShowMore } from "./show-more";
 
 export const IMPORT_PATH = `${PAST_EVENTS_PATH}/import`;
 export const ADD_PATH = `${PAST_EVENTS_PATH}/new`;
@@ -32,6 +34,7 @@ export function PastEventsScreen() {
         >
           <p>What your past events cost becomes the suggested price of the next one.</p>
         </Notice>
+        <CancelledEvents />
       </>
     );
   }
@@ -50,16 +53,8 @@ export function PastEventsScreen() {
       {events ? (
         <>
           <PastEventRows events={events} />
-          {list.hasNextPage && (
-            <div className="mt-6">
-              <Button busy={list.isFetchingNextPage && "Loading"} onClick={() => list.fetchNextPage()}>
-                Show earlier events
-              </Button>
-              {list.isFetchNextPageError && !isRedirecting(list.error) && (
-                <p role="alert" className="mt-2 font-bold text-late">{messageFor(list.error)}</p>
-              )}
-            </div>
-          )}
+          <ShowMore list={list}>Show earlier events</ShowMore>
+          <CancelledEvents />
         </>
       ) : list.error && !isRedirecting(list.error) ? (
         <Notice

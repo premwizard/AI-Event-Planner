@@ -15,7 +15,7 @@ from app.models.enums import ProposalStatus, RunStatus
 from app.models.passage import DocumentPassage
 from app.schemas.assistant import AssistantOut, ProposalOut, RunFailure, RunOut
 from app.schemas.search import SourceOut
-from app.services.document_failures import AI_BUSY, AI_REFUSED, AI_UNREADABLE
+from app.services.document_failures import AI_BUSY, AI_CUT_OFF, AI_REFUSED, AI_UNREADABLE
 from app.services.events import get_event
 from app.services.proposals import show_proposals
 
@@ -24,17 +24,20 @@ MESSAGES = {
     AI_BUSY: "The assistant is busy. Try again shortly.",
     AI_REFUSED: "The AI service did not accept the key or the model name. Check both settings.",
     AI_UNREADABLE: "The assistant found no answer. Try asking in other words.",
+    AI_CUT_OFF: "The answer was cut off before its end. Ask again, or ask for less at once.",
     STOPPED: "This was stopped before the answer was finished. Ask again.",
 }
 
+# An answer starts a little after its question is stored, and still has to be saved at its limit.
+SAVING = timedelta(minutes=1)
 SHOWN_RUNS = 30
 # How many earlier questions the model is told about.
 REMEMBERED_RUNS = 6
 
 
-def oldest_running(settings: Settings) -> datetime:
+def oldest_running(answer_timeout: float) -> datetime:
     """A run from before this has lost its server, because every answer has a time limit."""
-    return utc_now() - timedelta(seconds=settings.answer_timeout_seconds)
+    return utc_now() - timedelta(seconds=answer_timeout) - SAVING
 
 
 def _explain(code: str) -> RunFailure:
@@ -82,7 +85,7 @@ async def read_assistant(
     return AssistantOut(
         ready=ready,
         documents=await count_documents(session, workspace_id, event_id),
-        runs=await show_runs(session, runs, oldest_running(settings)),
+        runs=await show_runs(session, runs, oldest_running(settings.answer_timeout_seconds)),
     )
 
 
