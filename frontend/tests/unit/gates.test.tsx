@@ -1,4 +1,3 @@
-import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +5,7 @@ import { WorkspaceGate } from "@/features/account/workspace-gate";
 import { apiFetch } from "@/lib/api";
 import { ApiError } from "@/lib/api-error";
 import { useWorkspace } from "@/lib/workspace";
-import { fakeLogin, noWorkspace, renderApp, sessionFor, workspace } from "../helpers/fakes";
+import { fakeLogin, noWorkspace, renderApp, workspace } from "../helpers/fakes";
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -62,33 +61,19 @@ describe("WorkspaceGate", () => {
     expect(await screen.findByText("Juniper and Vale")).toBeVisible();
   });
 
-  it("keeps a planner with no connection on the page", async () => {
-    const { getSession } = fakeLogin("ana");
-    getSession.mockResolvedValueOnce({
-      data: { session: null },
-      error: new AuthRetryableFetchError("Failed to fetch", 0),
-    });
-    renderApp(page);
-    expect(await screen.findByRole("alert")).toHaveTextContent("No connection");
-    expect(router.replace).not.toHaveBeenCalled();
-
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Juniper and Vale")).toBeVisible();
-  });
-
   it("forgets everything on sign-out, before anyone else signs in", async () => {
     const { announce } = fakeLogin("ana");
     const { client } = renderApp(page);
     await screen.findByText("Juniper and Vale");
     client.setQueryData(["events"], ["Ana's event"]);
 
-    act(() => announce("SIGNED_OUT", null));
+    act(() => announce(null));
     expect(client.getQueryData(["events"])).toBeUndefined();
     expect(screen.queryByText("Juniper and Vale")).not.toBeInTheDocument();
 
     let answer: (value: unknown) => void = () => {};
     vi.mocked(apiFetch).mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    act(() => announce("SIGNED_IN", "ben"));
+    act(() => announce("ben"));
     expect(screen.queryByText("Juniper and Vale")).not.toBeInTheDocument();
     await act(async () => answer({ ...workspace, business_name: "Ben's Parties" }));
     expect(await screen.findByText("Ben's Parties")).toBeVisible();
@@ -96,25 +81,24 @@ describe("WorkspaceGate", () => {
   });
 
   it("never shows one person's data to the next", async () => {
-    const { announce, getSession } = fakeLogin("ana");
+    const { announce } = fakeLogin("ana");
     const { client } = renderApp(page);
     await screen.findByText("Juniper and Vale");
     client.setQueryData(["events"], ["Ana's event"]);
 
     vi.mocked(apiFetch).mockResolvedValue({ ...workspace, business_name: "Ben's Parties" });
-    getSession.mockResolvedValue({ data: { session: sessionFor("ben") }, error: null } as never);
-    act(() => announce("SIGNED_IN", "ben"));
+    act(() => announce("ben"));
 
     expect(await screen.findByText("Ben's Parties")).toBeVisible();
     expect(client.getQueryData(["events"])).toBeUndefined();
   });
 
-  it("keeps loaded data when only the token was renewed", async () => {
+  it("keeps loaded data when the same person signs in again", async () => {
     const { announce } = fakeLogin("ana");
     const { client } = renderApp(page);
     await screen.findByText("Juniper and Vale");
     client.setQueryData(["events"], ["Ana's event"]);
-    act(() => announce("TOKEN_REFRESHED", "ana"));
+    act(() => announce("ana"));
     expect(client.getQueryData(["events"])).toEqual(["Ana's event"]);
   });
 });

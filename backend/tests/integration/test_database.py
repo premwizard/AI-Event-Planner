@@ -107,11 +107,3 @@ async def test_engine_is_disposed_at_shutdown(settings):
         pass
     # Disposing an engine replaces its pool with a fresh one.
     assert app.state.engine.pool is not pool
-
-
-async def test_signing_keys_are_closed_at_shutdown(settings):
-    app = create_app(settings)
-    async with app.router.lifespan_context(app):
-        app.state.signing_keys.threads.submit(int).result()
-    with pytest.raises(RuntimeError, match="shutdown"):
-        app.state.signing_keys.threads.submit(int)

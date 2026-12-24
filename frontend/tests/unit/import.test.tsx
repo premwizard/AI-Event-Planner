@@ -99,6 +99,18 @@ describe("ImportScreen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("This file is over 1 MB. Split it into smaller files");
   });
 
+  it("does not claim that nothing was saved when no answer came, and keeps the file", async () => {
+    let answer: unknown = refuse(0, "timeout", "The server took too long to answer.");
+    fakeApi({ [CALL]: () => (typeof answer === "function" ? answer() : answer) });
+    renderInWorkspace(<ImportScreen />);
+    await importFile();
+    expect(await screen.findByRole("heading", { name: "The import did not finish" })).toHaveFocus();
+    expect(screen.getByRole("alert")).toHaveTextContent(/will not be added twice/);
+    answer = { imported: 1, skipped: [], events: [imported] };
+    await press("Try again");
+    expect(await screen.findByRole("heading", { name: "1 event imported" })).toBeVisible();
+  });
+
   it("refuses a workbook and a large file without sending them", async () => {
     const api = fakeApi({});
     renderInWorkspace(<ImportScreen />);

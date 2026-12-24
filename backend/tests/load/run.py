@@ -2,7 +2,7 @@
 
 Run in backend/:  uv run python tests/load/run.py
 
-Seeds the load database, starts a key server and the API on 127.0.0.1, warms up, runs
+Seeds the load database, starts the API on 127.0.0.1, warms up, runs
 the load test and stops everything it started. Exits with an error if a target is missed.
 """
 
@@ -12,10 +12,8 @@ import signal
 import socket
 import subprocess
 import sys
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -23,25 +21,9 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tests.load import config  # noqa: E402
-from tests.load.login import make_token  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 WARM_UP_REQUESTS = 300
-
-
-class PublicKeys(BaseHTTPRequestHandler):
-    """Serves the public key and nothing else, so the private one next to it stays private."""
-
-    def do_GET(self):
-        body = config.PUBLIC_KEYS.read_bytes()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
 
 
 def port_from(variable: str) -> int:
@@ -56,13 +38,10 @@ def port_from(variable: str) -> int:
         return probe.getsockname()[1]
 
 
-def start_api(port: int, keys_url: str, log) -> subprocess.Popen:
+def start_api(port: int, log) -> subprocess.Popen:
     environment = os.environ | {
         "DATABASE_URL": config.DATABASE_URL,
         "CORS_ORIGINS": "http://web.test",
-        "AUTH_ISSUER": config.ISSUER,
-        "AUTH_AUDIENCE": config.AUDIENCE,
-        "AUTH_JWKS_URL": keys_url,
     }
     command = [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory"]
     command += ["--host", config.HOST, "--port", str(port), "--workers", str(config.API_WORKERS)]
@@ -90,9 +69,9 @@ def wait_until_ready(api: subprocess.Popen, url: str) -> None:
 
 
 def warm_up(url: str) -> None:
-    """Lets both workers open connections and fetch the key before anything is timed."""
+    """Lets both workers open connections before anything is timed."""
     seeded = json.loads(config.SEED_FILE.read_text())
-    headers = {"Authorization": f"Bearer {make_token(seeded['user_id'])}"}
+    headers = {"Authorization": f"Bearer {seeded['token']}"}
     event_id = seeded["active_event_ids"][0]
     paths = ["/events", f"/events/{event_id}", f"/events/{event_id}/price"]
     with httpx.Client(base_url=url, headers=headers, timeout=30) as client:
@@ -138,17 +117,12 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     subprocess.run([sys.executable, str(HERE / "seed.py")], check=True)
 
-    keys = ThreadingHTTPServer(
-        (config.HOST, int(os.environ.get("LOAD_KEYS_PORT", "0"))), PublicKeys
-    )
-    threading.Thread(target=keys.serve_forever, daemon=True).start()
     api = None
     try:
         port = port_from("LOAD_API_PORT")
         url = f"http://{config.HOST}:{port}"
-        keys_url = f"http://{config.HOST}:{keys.server_port}/jwks.json"
         with config.API_LOG.open("w") as log:
-            api = start_api(port, keys_url, log)
+            api = start_api(port, log)
         wait_until_ready(api, url)
         warm_up(url)
         print(f"Running for {config.SECONDS} seconds with {config.USERS} users...", flush=True)
@@ -156,8 +130,6 @@ def main() -> int:
     finally:
         if api:
             stop(api)
-        keys.shutdown()
-        keys.server_close()
 
 
 if __name__ == "__main__":

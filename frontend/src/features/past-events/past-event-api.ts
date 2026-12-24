@@ -15,6 +15,9 @@ export interface SkippedRow {
 }
 export type ImportResult = Schemas["ImportResult"] & { skipped?: SkippedRow[] };
 
+/** A full file over a slow phone connection takes far longer than other requests. */
+const UPLOAD_TIMEOUT_MS = 120_000;
+
 /** Every past-event cache address starts with this. Completing an event refreshes it too. */
 export const PAST_EVENTS_KEY = ["past-events"] as const;
 export const PAST_EVENTS_PATH = "/past-events";
@@ -82,7 +85,8 @@ export function useImportPastEvents() {
       const body = new FormData();
       // Copied first: a file edited after it was chosen would fail while it is being sent.
       body.append("file", new Blob([await readFile(file)], { type: "text/csv" }), file.name);
-      return apiFetch<ImportResult>("/past-events/import", { method: "POST", body });
+      const options = { method: "POST", body, timeoutMs: UPLOAD_TIMEOUT_MS } as const;
+      return apiFetch<ImportResult>("/past-events/import", options);
     },
     onSuccess: refresh,
   });

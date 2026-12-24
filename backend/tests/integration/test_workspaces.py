@@ -2,11 +2,11 @@ import asyncio
 import uuid
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.main import create_app
 from app.models.workspace import Workspace
-from tests.conftest import JWKS, bearer, client_for, make_token
+from tests.conftest import client_for, delete_user, log_in
 from tests.locks import wait_for_waiters
 
 NEW = {"business_name": "Asha Events", "currency": "INR"}
@@ -153,15 +153,12 @@ async def test_a_change_is_checked_against_one_saved_just_before(app, real_plann
 async def test_concurrent_duplicate_gives_one_201_and_one_409(settings):
     # A real engine, not the rolled-back session, so two connections compete and commit.
     app = create_app(settings)
-    app.state.signing_keys.client.fetch_data = lambda: JWKS
     user = uuid.uuid4()
     try:
-        async with client_for(app, bearer(make_token(user))) as client:
+        async with client_for(app, await log_in(app.state.sessions, user)) as client:
             replies = await asyncio.gather(*[client.post("/workspaces", json=NEW) for _ in "ab"])
         assert sorted(reply.status_code for reply in replies) == [201, 409]
     finally:
         async with app.state.sessions() as session:
-            await session.execute(delete(Workspace).where(Workspace.owner_user_id == user))
-            await session.commit()
-        await app.state.signing_keys.close()
+            await delete_user(session, user)
         await app.state.engine.dispose()

@@ -2,9 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { Button } from "@/components/button";
 import { LoadingLines } from "@/components/loading-lines";
-import { Notice } from "@/components/notice";
 import { classNames } from "@/lib/class-names";
 import { signInPath } from "@/lib/return-path";
 import { useSession } from "@/lib/session";
@@ -18,7 +16,7 @@ interface SessionGateProps {
 /** Shows its children only to a signed-in planner. Others go to sign-in and come back here. */
 export function SessionGate({ children, standalone = false }: SessionGateProps) {
   const router = useRouter();
-  const { session, retry } = useSession();
+  const { session } = useSession();
   const signedOut = session.status === "signed-out";
 
   useEffect(() => {
@@ -27,23 +25,8 @@ export function SessionGate({ children, standalone = false }: SessionGateProps) 
 
   if (session.status === "signed-in") return children;
   const Frame = standalone ? "main" : "div";
-  const frameLook = classNames("py-s7", standalone && "px-gutter");
-  if (session.status === "unreachable") {
-    return (
-      <Frame className={frameLook}>
-        <Notice
-          alert
-          level={1}
-          title="No connection"
-          actions={<Button look="go" onClick={retry}>Try again</Button>}
-        >
-          <p>You are still signed in and nothing has been lost.</p>
-        </Notice>
-      </Frame>
-    );
-  }
   return (
-    <Frame className={frameLook}>
+    <Frame className={classNames("py-s7", standalone && "px-gutter")}>
       <LoadingLines label="Loading" />
     </Frame>
   );

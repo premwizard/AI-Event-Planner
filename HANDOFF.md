@@ -12,8 +12,8 @@ A SaaS for event planners: build a price from vendor costs and similar past even
 follow an event to completion. Coming next: reading vendor quotes with AI, contract search with sources, and an assistant
 that asks for approval before changing anything.
 
-Stack: Python 3.12, FastAPI, SQLAlchemy, Postgres; Next.js 16, React 19, Tailwind 4; LangChain, LangGraph, MCP; Supabase
-login; Gemini free tier. Everything must be free to use.
+Stack: Python 3.12, FastAPI, SQLAlchemy, Postgres; Next.js 16, React 19, Tailwind 4; LangChain, LangGraph, MCP; login built
+into the API; Gemini free tier. Everything must be free to use.
 
 ## Owner's rules
 
@@ -33,7 +33,7 @@ login; Gemini free tier. Everything must be free to use.
 | Phase | State |
 |---|---|
 | 1. Backend and pricing | Complete, except that the fixes were not compared with their report (see below) |
-| 2. Web app | All screens built. Fix F1 is done; the other 12 review fixes, two reviews and the browser tests are not |
+| 2. Web app | Complete, except that the old list of review fixes could not be checked (see below) |
 | 3. Vendor quotes with AI | Plan ready. PDF and text reading is written and tested; the rest not started |
 | 4. Search, MCP and assistant | Plan is a draft. No code |
 | 5. Load test, sample data, docs, final check | Not planned or started |
@@ -42,17 +42,26 @@ The work continued on Windows with Postgres 18. Done there:
 
 - The API, its tests, the load test and the demo run on Windows (`app/core/event_loop.py`).
 - The PDF reader works on Windows. It refused every rotated page as damaged; that is fixed.
-- A build now stops when a secret Supabase key is in the public setting (F1).
 - The Phase 1 docs and the web app's API types match the API. The load test meets its targets.
 - `price_changed`, `past_event_in_use`, `event_not_finished` and `skipped` were tried against the
   running demo's API, not by clicking through the web app.
 - PUT `/past-events/{id}` resetting `needed_categories` was read again and kept: it is the same rule
   as when a past event is added.
 
+- Supabase was replaced, at the owner's request, by accounts in the app's own database. Password
+  reset is a command (`scripts/set_password.py`), as no email is sent. Notes and plans that mention
+  Supabase login or F1 are out of date; Phase 3 file storage should use the local folder.
+- Phase 2: Tasks 3 and 4b were reviewed. One fault was found and fixed: an import whose answer was
+  lost claimed that nothing was saved. Browser tests at 1440 and 390 wide pass, axe finds nothing on
+  any screen, and the screens match `design/` apart from the parts of later phases.
+- The mockup of the client quote describes each service. The app has no field for that yet; decide
+  whether it comes from the vendor quotes in Phase 3.
+- Without settings the web app opens as a preview instead of showing an error.
+
 **Missing:** `.superpowers/` was not copied to the new computer. It holds the list of 13 web fixes,
 the review reports and the design notes for Phases 3 and 4. Copy it from the handoff zip.
 
-Nothing has been tried with a real Supabase project or Gemini key.
+Nothing has been tried with a real Gemini key.
 
 ## Next steps
 
@@ -60,9 +69,7 @@ Nothing has been tried with a real Supabase project or Gemini key.
 1. When `.superpowers/` is back, compare the fixes with `phase-review-fixes.md` and its report.
 
 **Phase 2**
-1. Do the remaining items in `web-fix-round.md`. A plan for each is in `task-4a-report.md`.
-2. Review Task 3 (price builder, client quote) and Task 4b (event workspace, past events). Neither has been reviewed.
-3. Task 5 of the plan: browser tests at 1440 and 390 wide, accessibility checks, comparison with `design/`, docs.
+1. When `.superpowers/` is back, go through `web-fix-round.md`. Some items may already be fixed.
 
 **Phase 3**
 1. Build file storage, then the AI quote reading. Research and design notes are in the two reports.
@@ -115,13 +122,14 @@ npm test
 open http://localhost:3100. Sign in as `ready@demo.test` (sample data) or `new@demo.test` (empty) with the password
 `demo-password`. Details are in `demo-stack.md`.
 
-Real use needs a free Supabase project and, from Phase 3, a Gemini key. Put keys in the env files, never in chat or git.
+From Phase 3, real use needs a Gemini key. Put keys in the env files, never in chat or git.
 
 ## Tell the owner at the final review
 
 - With a visible planning fee, a client can work out the total vendor cost.
 - Inline scripts are still allowed by the content security policy. Revisit before going online.
-- A signing key removed in Supabase can be accepted for up to an hour unless the API is restarted.
+- There is no "forgot password" email, and creating accounts is not limited. Settle both before
+  going online.
 - Google may use data sent to the free Gemini tier, so use sample data only.
 - The price page can overwrite a change made elsewhere in the moment between its check and its save.
 - The suggested "charged" amount for a finished event includes tax.

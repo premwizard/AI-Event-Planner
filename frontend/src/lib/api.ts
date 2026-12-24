@@ -1,6 +1,7 @@
 import { ApiError, networkError, timeoutError, type ErrorDetail } from "./api-error";
 import type { components } from "./api-types";
-import { getAccessToken } from "./auth";
+import { getLogin } from "./auth";
+import { previewReply } from "./preview";
 import { getSettings } from "./settings";
 
 export type Schemas = components["schemas"];
@@ -12,6 +13,8 @@ export interface ApiOptions {
   signal?: AbortSignal;
   /** Raise this for uploads, which take longer than other requests. */
   timeoutMs?: number;
+  /** For signing in and up, which happen before there is a login to send. */
+  anonymous?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -21,10 +24,16 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
   // Without the slash, a path such as "@evil.example" would change which server gets the token.
   if (!path.startsWith("/")) throw new Error(`API path must start with a slash: ${path}`);
 
-  const token = await getAccessToken();
-  if (!token) throw new ApiError(401, "invalid_login", "Sign in again to continue");
+  const { apiUrl } = getSettings();
+  const { method = "GET", signal, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+  if (apiUrl === null) return previewReply(path, method) as T;
 
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = {};
+  if (!options.anonymous) {
+    const login = getLogin();
+    if (!login) throw new ApiError(401, "invalid_login", "Sign in again to continue");
+    headers.Authorization = `Bearer ${login.token}`;
+  }
   let body: BodyInit | undefined;
   if (options.body instanceof FormData) {
     // The browser sets the content type itself, as it must include the part separator.
@@ -34,14 +43,12 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
     body = JSON.stringify(options.body);
   }
 
-  const url = getSettings().apiUrl + path;
-  const { method = "GET", signal, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
   const timeout = AbortSignal.timeout(timeoutMs);
   const ended = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let status: number;
   let text: string;
   try {
-    const response = await fetch(url, { method, headers, body, signal: ended });
+    const response = await fetch(apiUrl + path, { method, headers, body, signal: ended });
     status = response.status;
     text = await response.text();
   } catch (error) {

@@ -1,6 +1,7 @@
 # Testing
 
-All commands run in `backend/`.
+All commands run in `backend/`. The web app's tests, including those in a real browser, are described
+in its [README](../frontend/README.md#checks).
 
 ## Tests
 
@@ -8,15 +9,14 @@ All commands run in `backend/`.
 uv run pytest
 ```
 
-- `tests/unit/` tests the rules (pricing, stages, CSV parsing, PDF reading, keys, settings) without a
+- `tests/unit/` tests the rules (pricing, stages, CSV parsing, PDF reading, passwords, settings) without a
   database.
 - `tests/integration/` calls the API against the database in `TEST_DATABASE_URL`, after applying
   the real migrations. It covers CORS, workspace isolation, query counts that stay constant as
   lists grow, and requests that arrive at the same moment.
 
 The test database name must end in `_test`. Most tests run in a transaction that is rolled back.
-The concurrency tests really commit, then delete what they made. Tokens are signed with a key
-generated for the run, and no network or Supabase project is needed.
+The concurrency tests really commit, then delete what they made. No network is needed.
 
 Also run:
 
@@ -35,8 +35,7 @@ uv run python tests/load/run.py
 It needs a local Postgres server and nothing else. In about two minutes it:
 
 1. creates `event_planner_load` if needed, migrates it, empties it and seeds it
-2. makes a signing key, and serves its public half from a small local key server, so the API
-   checks tokens exactly as it does in production
+2. makes an account that is signed in
 3. starts the API with two worker processes, bound to 127.0.0.1
 4. warms up, then runs [Locust](https://locust.io) with 50 users for 60 seconds
 5. prints the result per endpoint and stops everything it started
@@ -70,9 +69,8 @@ These are read from the shell, not from `.env`.
 | `LOAD_DATABASE_URL` | `postgresql+psycopg:///event_planner_load` | Must name a database ending in `_load`; it is emptied |
 | `LOAD_SECONDS` | `60` | Measured time. Shorten it only to check the tooling |
 | `LOAD_API_PORT` | any free port | Port of the API |
-| `LOAD_KEYS_PORT` | any free port | Port of the key server |
 
-The private key, the seeded ids and the API log (`api.log`) are in `event-planner-load/` under
+The login token, the seeded ids and the API log (`api.log`) are in `event-planner-load/` under
 the system temporary folder, outside the repository. `uv run python tests/load/seed.py` seeds
 without running the test.
 

@@ -1,6 +1,6 @@
 """50 planners reading and editing their events, judged against the response time targets.
 
-Started by run.py. It needs the key and ids that seed.py writes.
+Started by run.py. It needs the login token and ids that seed.py writes.
 """
 
 import json
@@ -13,10 +13,9 @@ from locust import FastHttpUser, between, events, task
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tests.load import config  # noqa: E402
-from tests.load.login import make_token  # noqa: E402
 
 SEEDED = json.loads(config.SEED_FILE.read_text())
-TOKEN = make_token(SEEDED["user_id"])
+TOKEN = SEEDED["token"]
 
 
 class Planner(FastHttpUser):

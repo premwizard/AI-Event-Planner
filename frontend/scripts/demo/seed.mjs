@@ -1,14 +1,13 @@
 /** Fills the demo through the real API, so the data always obeys the real rules. */
-import { PUBLIC_KEY } from "../../tests/fake-auth/server.mjs";
 import { EVENTS, NEW_PLANNER, PASSWORD, pastEvents, READY_PLANNER } from "./data.mjs";
 
 /** Stands in for the planner's own numbers where history has nothing to offer. */
 const TYPED_AMOUNT = "85000";
 
-/** Accounts live in the fake login's memory, so they are made again on every start. */
+/** Leaves accounts from an earlier start as they are. */
 export async function createLogins(settings) {
   for (const { email } of [READY_PLANNER, NEW_PLANNER]) {
-    await authCall(settings, "signup", email, [200, 422]);
+    await authCall(settings, "sign-up", email, [201, 409]);
   }
 }
 
@@ -53,11 +52,11 @@ async function addEvent(api, { event, days, stage, quotes, tasks }) {
 }
 
 async function connect(settings, email) {
-  const { access_token } = await authCall(settings, "token?grant_type=password", email, [200]);
+  const { token } = await authCall(settings, "sign-in", email, [200]);
   const call = async (method, path, body) => {
     const response = await fetch(settings.apiUrl + path, {
       method,
-      headers: { Authorization: `Bearer ${access_token}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: body && JSON.stringify(body),
     });
     if (!response.ok) {
@@ -71,7 +70,7 @@ async function connect(settings, email) {
     put: (path, body) => call("PUT", path, body),
     patch: (path, body) => call("PATCH", path, body),
     async has(path) {
-      const headers = { Authorization: `Bearer ${access_token}` };
+      const headers = { Authorization: `Bearer ${token}` };
       const response = await fetch(settings.apiUrl + path, { headers });
       if (response.status !== 404 && !response.ok) throw new Error(`${path}: ${response.status}`);
       return response.ok;
@@ -79,13 +78,13 @@ async function connect(settings, email) {
   };
 }
 
-async function authCall({ authUrl }, path, email, accepted) {
-  const response = await fetch(`${authUrl}/auth/v1/${path}`, {
+async function authCall({ apiUrl }, action, email, accepted) {
+  const response = await fetch(`${apiUrl}/auth/${action}`, {
     method: "POST",
-    headers: { apikey: PUBLIC_KEY },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password: PASSWORD }),
   });
-  if (!accepted.includes(response.status)) throw new Error(`Fake login: ${response.status}`);
+  if (!accepted.includes(response.status)) throw new Error(`Demo login: ${response.status}`);
   return response.json();
 }
 

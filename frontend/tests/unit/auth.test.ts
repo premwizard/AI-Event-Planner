@@ -1,27 +1,30 @@
-import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
-import { getAccessToken, getSupabase } from "@/lib/auth";
+import { clearLogin, getLogin, onLoginChange, saveLogin } from "@/lib/auth";
 
-function answer(session: { access_token: string } | null, error: Error | null = null) {
-  const result = { data: { session }, error };
-  vi.spyOn(getSupabase().auth, "getSession").mockResolvedValue(result as never);
-}
+const ana = { token: "token-1", userId: "ana", email: "ana@example.test" };
 
-describe("getAccessToken", () => {
-  it("returns the current token", async () => {
-    answer({ access_token: "token-1" });
-    expect(await getAccessToken()).toBe("token-1");
+describe("the saved login", () => {
+  it("is there until it is cleared", () => {
+    saveLogin(ana);
+    expect(getLogin()).toEqual(ana);
+    clearLogin();
+    expect(getLogin()).toBeNull();
   });
 
-  it("returns null when signed out or when the login can no longer be renewed", async () => {
-    answer(null);
-    expect(await getAccessToken()).toBeNull();
-    answer(null, new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"));
-    expect(await getAccessToken()).toBeNull();
+  it.each(["not json", "{}", "null", '"text"'])("ignores %s in its place", (value) => {
+    localStorage.setItem("login", value);
+    expect(getLogin()).toBeNull();
   });
 
-  it("does not mistake a lost connection for being signed out", async () => {
-    answer(null, new AuthRetryableFetchError("Failed to fetch", 0));
-    await expect(getAccessToken()).rejects.toMatchObject({ code: "network_error" });
+  it("tells listeners about changes here and in other tabs, until they stop", () => {
+    const listener = vi.fn();
+    const stop = onLoginChange(listener);
+    saveLogin(ana);
+    window.dispatchEvent(new StorageEvent("storage", { key: "login" }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "other" }));
+    expect(listener).toHaveBeenCalledTimes(2);
+    stop();
+    clearLogin();
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });

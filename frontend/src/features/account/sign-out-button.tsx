@@ -2,7 +2,8 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/button";
-import { accountMessage, signOut } from "./account-actions";
+import { messageFor } from "@/lib/api-error";
+import { signOut } from "./account-actions";
 import { FormError } from "./account-sheet";
 
 /** Signing out sends the planner to sign-in, because SessionGate notices the change. */
@@ -13,7 +14,7 @@ export function SignOutButton({ children = "Sign out" }: { children?: string }) 
       <Button look="plain" busy={leave.isPending && "Signing out"} onClick={() => leave.mutate()}>
         {children}
       </Button>
-      {leave.isError && <FormError>{accountMessage(leave.error)}</FormError>}
+      {leave.isError && <FormError>{messageFor(leave.error)}</FormError>}
     </div>
   );
 }

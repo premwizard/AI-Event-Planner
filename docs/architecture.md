@@ -1,12 +1,10 @@
 # Architecture
 
-One FastAPI application and one Postgres database. Login is checked with Supabase's public keys.
-The API keeps no data in memory apart from those keys, so more copies can run side by side.
+One FastAPI application and one Postgres database, which also holds the accounts. The API keeps no
+data in memory, so more copies can run side by side.
 
 ```
 browser or client  ->  API (FastAPI)  ->  Postgres
-                             |
-                             +-> Supabase public keys (fetched and cached)
 ```
 
 ## Request flow
@@ -21,7 +19,8 @@ What happens to `GET /events/{id}/price`:
 3. **Body limit** (`app/core/body_limit.py`). Refuses oversized bodies before anything is
    stored, ahead of the login check.
 4. **Router** (`app/routers/pricing.py`). Validates the path, query and body.
-5. **Login** (`app/core/auth.py`). Verifies the bearer token and finds the caller's workspace.
+5. **Login** (`app/routers/dependencies.py`). Looks up the bearer token and finds the caller's
+   workspace.
 6. **Service** (`app/services/price_builder.py`). Loads the event and similar past events, then
    calls the calculation in `app/services/pricing.py`, which knows nothing about the web or the
    database.
@@ -43,6 +42,8 @@ Every table has a UUID `id` and a `created_at`.
 
 | Table | One row is | Main columns |
 |---|---|---|
+| `users` | someone who can sign in | email, password hash, failed tries |
+| `login_sessions` | one signed-in browser | user, token hash, expiry |
 | `workspaces` | one planner's business | owner, name, currency, default charge, yearly increase, client tax rate |
 | `events` | an event, upcoming or past | name, client, type, guests, date, stage, needed categories, charge, amount charged |
 | `event_costs` | what one category really cost | event, category, amount |
@@ -145,10 +146,14 @@ markup shows no fee.
 
 ## Login
 
-The browser signs in with Supabase and sends the token as `Authorization: Bearer <token>`. The
-API checks the signature (ES256 or RS256 only), expiry, issuer and audience, and takes the user
-id from `sub`. It holds no secret. Keys are cached; see
-[Setup](setup.md#supabase-keys) for how long a removed key stays accepted.
+`POST /auth/sign-in` checks the password and returns a random token, which the browser stores and
+sends as `Authorization: Bearer <token>`. Every request looks it up, so signing out or changing a
+password takes effect at once.
+
+- Passwords are hashed with scrypt, at most two at a time in each process.
+- Only a hash of each token is stored. A login lasts 30 days.
+- After 10 wrong passwords in a row an account waits one minute before the next try.
+- Creating accounts is not limited yet. Add a limit before the API is open to the internet.
 
 ## Design choices
 
@@ -163,7 +168,7 @@ id from `sub`. It holds no secret. Keys are cached; see
 | Rows are locked before a change | Two requests at once cannot close an event and edit it, or take the same quote version |
 | Charge copied onto each event | Changing the workspace default does not reprice existing events |
 | CORS origins listed one by one | No wildcard; login is a header, not a cookie |
-| Public-key tokens only | The API cannot mint a login, so it has no signing secret to leak |
+| Login tokens looked up in Postgres | Signing out works at once, and there is no signing key to guard |
 
 Planned work (a job queue, document search, the assistant) is described in the
 [design](superpowers/specs/2026-12-24-event-planner-design.md).

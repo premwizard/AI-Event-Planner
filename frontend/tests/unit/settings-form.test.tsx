@@ -7,6 +7,7 @@ import { SettingsForm } from "@/features/settings/settings-form";
 import { apiFetch } from "@/lib/api";
 import { ApiError } from "@/lib/api-error";
 import { WorkspaceContext, type Workspace } from "@/lib/workspace";
+import { getLogin } from "@/lib/auth";
 import { fakeLogin, renderApp, workspace as saved } from "../helpers/fakes";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
@@ -120,16 +121,15 @@ describe("SettingsForm", () => {
   });
 
   it("asks before signing out with changes, and before the tab closes", async () => {
-    const { auth } = fakeLogin("ana");
-    const signOut = vi.spyOn(auth, "signOut").mockResolvedValue({ error: null });
+    fakeLogin("ana");
     renderSettings();
     await userEvent.type(box("Business name"), " Ltd");
     const closing = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(signOut).not.toHaveBeenCalled();
+    expect(getLogin()).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Leave" }));
-    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getLogin()).toBeNull());
   });
 });

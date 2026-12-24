@@ -1,6 +1,6 @@
 /** Limits on what a page may load and talk to, so injected code could do little harm. */
 
-import { readSettings, SettingsError } from "./settings";
+import { readSettings } from "./settings";
 
 type Environment = Record<string, string | undefined>;
 
@@ -55,12 +55,6 @@ export function contentSecurityPolicy(env: Environment, development: boolean): s
 }
 
 function serviceOrigins(env: Environment): string[] {
-  try {
-    const { apiUrl, supabaseUrl } = readSettings(env);
-    return [new URL(apiUrl).origin, new URL(supabaseUrl).origin];
-  } catch (error) {
-    // The app explains missing settings on the page, so the build must not stop here.
-    if (error instanceof SettingsError) return [];
-    throw error;
-  }
+  const { apiUrl } = readSettings(env);
+  return apiUrl ? [new URL(apiUrl).origin] : [];
 }

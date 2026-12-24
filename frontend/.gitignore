@@ -1,6 +1,8 @@
 .env.local
 .next/
 coverage/
+test-results/
+playwright-report/
 next-env.d.ts
 node_modules/
 *.tsbuildinfo

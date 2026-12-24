@@ -28,10 +28,21 @@ export function problemsByRow(error: unknown): RowProblems[] {
   return [...rows].map(([row, problems]) => ({ row, problems })).sort((a, b) => a.row - b.row);
 }
 
+/**
+ * True when no usable answer came back. The events may have been saved all the same, but sending
+ * the file again is safe, because the API leaves out the ones it already has.
+ */
+export function isUnanswered(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500);
+}
+
 /** One sentence about the file as a whole. */
 export function importMessage(error: unknown): string {
   if (error instanceof UnreadableFile) return "The file has changed since you chose it. Choose it again.";
   if (error instanceof ApiError && error.status === 413) return TOO_LARGE;
+  if (isUnanswered(error)) {
+    return `${messageFor(error)} Events that were already saved will not be added twice.`;
+  }
   return messageFor(error);
 }
 

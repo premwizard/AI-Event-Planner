@@ -1,39 +1,54 @@
-import {
-  createClient,
-  isAuthRetryableFetchError,
-  type Session,
-  type SupabaseClient,
-  type User,
-} from "@supabase/supabase-js";
-import { networkError } from "./api-error";
-import { getSettings } from "./settings";
+/** The login kept in this browser. Only this file knows where it is stored. */
 
-let client: SupabaseClient | undefined;
+import { PREVIEW_LOGIN } from "./preview";
+import { isPreview } from "./settings";
 
-/**
- * The login client. supabase-js alone stores and renews the session; nothing here copies it.
- * Call this only in the browser, from effects and event handlers.
- */
-export function getSupabase(): SupabaseClient {
-  if (!client) {
-    const { supabaseUrl, supabaseAnonKey } = getSettings();
-    client = createClient(supabaseUrl, supabaseAnonKey);
+export interface Login {
+  token: string;
+  userId: string;
+  email: string;
+}
+
+const KEY = "login";
+const listeners = new Set<() => void>();
+
+/** Who is signed in, or null. Call this only in the browser, from effects and event handlers. */
+export function getLogin(): Login | null {
+  if (isPreview()) return PREVIEW_LOGIN;
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Login> | null;
+    if (!saved?.token || !saved.userId) return null;
+    return { token: saved.token, userId: saved.userId, email: saved.email ?? "" };
+  } catch {
+    // Something else wrote there. Signing in again replaces it.
+    return null;
   }
-  return client;
 }
 
-/** The current token, renewed first if needed, or null when the planner must sign in. */
-export async function getAccessToken(): Promise<string | null> {
-  return (await readSession())?.access_token ?? null;
+export function saveLogin(login: Login): void {
+  localStorage.setItem(KEY, JSON.stringify(login));
+  announce();
 }
 
-export async function getSignedInUser(): Promise<User | null> {
-  return (await readSession())?.user ?? null;
+export function clearLogin(): void {
+  localStorage.removeItem(KEY);
+  announce();
 }
 
-async function readSession(): Promise<Session | null> {
-  const { data, error } = await getSupabase().auth.getSession();
-  // The login may still be good, so a lost connection must not send anyone to sign-in.
-  if (isAuthRetryableFetchError(error)) throw networkError();
-  return data.session;
+/** Also hears about signing in or out in another tab. Returns a function that stops listening. */
+export function onLoginChange(listener: () => void): () => void {
+  const fromOtherTab = (event: StorageEvent) => {
+    // The key is null when a tab clears everything.
+    if (event.key === KEY || event.key === null) listener();
+  };
+  listeners.add(listener);
+  window.addEventListener("storage", fromOtherTab);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", fromOtherTab);
+  };
+}
+
+function announce(): void {
+  for (const listener of listeners) listener();
 }

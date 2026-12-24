@@ -9,17 +9,10 @@ BACKEND = Path(__file__).resolve().parents[2]
 # Its own database, because seeding deletes everything in it.
 DATABASE_URL = os.environ.get("LOAD_DATABASE_URL", "postgresql+psycopg:///event_planner_load")
 
-# The signing key and the ids to request. Outside the repository, so neither can be committed.
+# The login token and the ids to request. Outside the repository, so neither can be committed.
 WORK_DIR = Path(tempfile.gettempdir()) / "event-planner-load"
-PRIVATE_KEY = WORK_DIR / "private.pem"
-PUBLIC_KEYS = WORK_DIR / "jwks.json"
 SEED_FILE = WORK_DIR / "seed.json"
 API_LOG = WORK_DIR / "api.log"
-
-# Only the API reads these two. A .test host can never resolve to a real service.
-ISSUER = "http://auth.test/auth/v1"
-AUDIENCE = "authenticated"
-KEY_ID = "load-key"
 
 # Everything is bound to this address, so nothing is reachable from another machine.
 HOST = "127.0.0.1"

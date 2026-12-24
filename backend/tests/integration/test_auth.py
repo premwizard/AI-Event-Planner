@@ -1,17 +1,27 @@
-import asyncio
-import base64
-import hmac
-import json
-import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from jwt import PyJWKClientConnectionError
-from jwt.algorithms import RSAAlgorithm
+from sqlalchemy import func, select, update
 
-from tests.conftest import JWKS, SIGNING_KEY, bearer, make_token
+from app.core import passwords
+from app.models.base import utc_now
+from app.models.user import LoginSession, User
+from app.services.accounts import MAX_TRIES, set_password
+from tests.conftest import bearer, client_for, log_in
+
+ANA = {"email": "ana@example.test", "password": "correct horse"}
+
+
+@pytest.fixture(autouse=True)
+def quick_hashing(monkeypatch):
+    """The real work factor would make every test here wait."""
+    monkeypatch.setattr(passwords, "N", 2)
+    monkeypatch.setattr(passwords, "P", 1)
+
+
+@pytest.fixture
+async def ana(client) -> dict:
+    return (await client.post("/auth/sign-up", json=ANA)).raise_for_status().json()
 
 
 async def get_me(client, headers):
@@ -24,128 +34,113 @@ def assert_refused(response):
     assert response.headers["www-authenticate"] == "Bearer"
 
 
-def count_fetches(app, keys=JWKS, fail=False) -> list:
-    calls = []
+async def test_signing_up_signs_in(client, ana):
+    assert set(ana) == {"token", "expires_at", "user_id", "email"}
+    reply = await get_me(client, bearer(ana["token"]))
+    assert reply.json()["error"]["code"] == "workspace_required"
 
-    def fetch():
-        calls.append(1)
-        if fail:
-            raise PyJWKClientConnectionError("down")
-        return keys
 
-    app.state.signing_keys.client.fetch_data = fetch
-    return calls
+async def test_signing_in_reaches_the_same_workspace(client, ana):
+    body = {"business_name": "Asha Events", "currency": "INR"}
+    await client.post("/workspaces", json=body, headers=bearer(ana["token"]))
+    # Capitals and spaces around an address do not make it another one.
+    login = await client.post("/auth/sign-in", json=ANA | {"email": " Ana@Example.test "})
+    assert login.json()["user_id"] == ana["user_id"]
+    reply = await get_me(client, bearer(login.json()["token"]))
+    assert reply.json()["business_name"] == "Asha Events"
+
+
+@pytest.mark.parametrize("change", [{"password": "wrong horse"}, {"email": "ben@example.test"}])
+async def test_wrong_credentials_get_one_answer(client, ana, change):
+    reply = await client.post("/auth/sign-in", json=ANA | change)
+    assert (reply.status_code, reply.json()["error"]["code"]) == (400, "wrong_credentials")
+
+
+async def test_an_email_has_one_account(client, ana):
+    reply = await client.post("/auth/sign-up", json=ANA | {"email": "ANA@example.test"})
+    assert (reply.status_code, reply.json()["error"]["code"]) == (409, "email_taken")
 
 
 @pytest.mark.parametrize(
-    "bad", ["missing", "expired", "wrong_issuer", "wrong_audience", "wrong_key"]
+    ("change", "field", "message"),
+    [
+        ({"password": "short"}, "password", "Use at least 8 characters."),
+        ({"email": "ana"}, "email", "Enter a valid email address."),
+        ({"email": "a\u0000b@example.test"}, "email", "Enter a valid email address."),
+        ({"password": "a" * 201}, "password", None),
+    ],
 )
-async def test_bad_login_is_401(client, bad_auth, bad):
-    assert_refused(await get_me(client, bad_auth(bad)))
+async def test_bad_sign_up_is_422(client, change, field, message):
+    reply = await client.post("/auth/sign-up", json=ANA | change)
+    assert reply.status_code == 422
+    [detail] = reply.json()["error"]["details"]
+    assert detail["field"] == f"body.{field}"
+    assert message is None or detail["message"] == message
 
 
-@pytest.mark.parametrize(
-    "claims",
-    [{"sub": None}, {"sub": "someone"}, {"exp": None}, {"iss": None}, {"aud": None}],
-)
-async def test_missing_or_malformed_claims_are_401(client, claims):
-    token = make_token(uuid.uuid4(), **claims)
-    assert_refused(await get_me(client, bearer(token)))
+async def test_guessing_is_slowed_down(client, ana, session):
+    wrong = ANA | {"password": "wrong horse"}
+    for _ in range(MAX_TRIES):
+        assert (await client.post("/auth/sign-in", json=wrong)).status_code == 400
+    # Now even the right password has to wait.
+    reply = await client.post("/auth/sign-in", json=ANA)
+    assert (reply.status_code, reply.json()["error"]["code"]) == (429, "too_many_tries")
+
+    earlier = utc_now() - timedelta(minutes=2)
+    await session.execute(update(User).values(last_try_at=earlier))
+    await session.commit()
+    assert (await client.post("/auth/sign-in", json=ANA)).status_code == 200
 
 
-@pytest.mark.parametrize("claim,direction", [("exp", -1), ("nbf", 1), ("iat", 1)])
-async def test_a_clock_may_be_a_few_seconds_off(client, claim, direction):
-    def token(seconds: int) -> str:
-        moment = datetime.now(UTC) + timedelta(seconds=direction * seconds)
-        return make_token(uuid.uuid4(), **{claim: moment})
-
-    accepted = await get_me(client, bearer(token(7)))
-    assert accepted.json()["error"]["code"] == "workspace_required"
-    assert_refused(await get_me(client, bearer(token(13))))
-
-
-@pytest.mark.parametrize("header", ["Bearer not-a-token", "Bearer", "Basic abc"])
-async def test_unreadable_authorization_is_401(client, header):
-    assert_refused(await get_me(client, {"Authorization": header}))
-
-
-def unsigned_token(header: dict) -> str:
-    parts = [header, {"sub": str(uuid.uuid4())}]
-    encoded = [base64.urlsafe_b64encode(json.dumps(p).encode()).decode().rstrip("=") for p in parts]
-    return ".".join([*encoded, ""])
-
-
-@pytest.mark.parametrize("algorithm", ["none", "HS256", "RS256", None])
-async def test_other_algorithms_are_401(client, algorithm):
-    token = unsigned_token({"alg": algorithm, "kid": "test-key"})
-    assert_refused(await get_me(client, bearer(token)))
-
-
-async def test_token_signed_with_a_shared_secret_is_401(client):
-    # The classic forgery: sign with the public key and claim a symmetric algorithm.
-    # PyJWT refuses to build such a token, so it is assembled by hand.
-    public = SIGNING_KEY.public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-    )
-    message = unsigned_token({"alg": "HS256", "kid": "test-key"}).rstrip(".")
-    signature = hmac.new(public, message.encode(), "sha256").digest()
-    token = f"{message}.{base64.urlsafe_b64encode(signature).decode().rstrip('=')}"
-    assert_refused(await get_me(client, bearer(token)))
-
-
-async def test_rs256_is_accepted(app, client):
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    jwk = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
-    count_fetches(app, {"keys": [jwk | {"kid": "rsa", "alg": "RS256"}]})
-    token = make_token(uuid.uuid4(), key=key, algorithm="RS256", kid="rsa")
-    response = await get_me(client, bearer(token))
-    assert response.json()["error"]["code"] == "workspace_required"
-
-
-async def test_unknown_key_ids_do_not_refetch_each_time(app, client):
-    calls = count_fetches(app)
-    for number in range(5):
-        token = make_token(uuid.uuid4(), kid=f"made-up-{number}")
-        assert_refused(await get_me(client, bearer(token)))
-    assert len(calls) == 1
-
-
-async def test_key_service_down_is_503(client_with_dead_jwks, good_auth):
-    r = await get_me(client_with_dead_jwks, good_auth)
-    assert (r.status_code, r.json()["error"]["code"]) == (503, "login_unavailable")
-
-
-async def test_outage_is_not_retried_by_every_request(app, client, good_auth):
-    calls = count_fetches(app, fail=True)
-    for _ in range(3):
-        assert (await get_me(client, good_auth)).status_code == 503
-    assert len(calls) == 1
-
-
-async def test_cached_keys_survive_an_outage(app, client, good_auth):
-    await get_me(client, good_auth)
-    calls = count_fetches(app, fail=True)
-    # Make the cached keys look old so a refresh is attempted and fails.
-    app.state.signing_keys.fetched_at -= 600
-    app.state.signing_keys.tried_at -= 600
-    r = await get_me(client, good_auth)
-    await asyncio.wait([app.state.signing_keys.task])
-    assert (r.status_code, len(calls)) == (404, 1)
-
-
-async def test_token_is_never_logged(client, bad_auth, caplog, capsys):
-    headers = bad_auth("wrong_key")
-    await get_me(client, headers)
-    token = headers["Authorization"].split()[1]
-    output = capsys.readouterr()
-    assert token not in output.out + output.err + caplog.text
-
-
-async def test_outage_log_names_the_cause_and_never_the_token(app, client, good_auth, caplog):
-    count_fetches(app, fail=True)
-    # The second reply comes from the hold-off, and must still say why.
+async def test_success_clears_earlier_mistakes(client, ana):
     for _ in range(2):
-        await get_me(client, good_auth)
-    logged = [record for record in caplog.records if record.message == "login_unavailable"]
-    assert [record.error for record in logged] == ["PyJWKClientConnectionError"] * 2
-    assert good_auth["Authorization"].split()[1] not in str([vars(r) for r in caplog.records])
+        for _ in range(MAX_TRIES - 1):
+            await client.post("/auth/sign-in", json=ANA | {"password": "wrong horse"})
+        assert (await client.post("/auth/sign-in", json=ANA)).status_code == 200
+
+
+async def test_signing_out_ends_only_this_login(client, ana):
+    other = (await client.post("/auth/sign-in", json=ANA)).json()["token"]
+    reply = await client.post("/auth/sign-out", headers=bearer(ana["token"]))
+    assert reply.status_code == 204
+    assert_refused(await get_me(client, bearer(ana["token"])))
+    assert (await get_me(client, bearer(other))).status_code == 404
+
+
+async def test_a_login_expires(app, session_factory):
+    expired = await log_in(session_factory, lasts=timedelta(seconds=-1))
+    async with client_for(app, expired) as client:
+        assert_refused(await client.get("/workspaces/me"))
+    await app.state.engine.dispose()
+
+
+async def test_new_password_signs_out_everywhere(client, ana, session):
+    assert await set_password(session, ANA["email"], "battery staple")
+    assert_refused(await get_me(client, bearer(ana["token"])))
+    assert (await client.post("/auth/sign-in", json=ANA)).status_code == 400
+    changed = ANA | {"password": "battery staple"}
+    assert (await client.post("/auth/sign-in", json=changed)).status_code == 200
+    assert not await set_password(session, "nobody@example.test", "battery staple")
+
+
+@pytest.mark.parametrize("header", [None, "Bearer not-a-token", "Bearer", "Basic abc"])
+async def test_bad_login_is_401(client, header):
+    assert_refused(await get_me(client, {"Authorization": header} if header else {}))
+
+
+async def test_secrets_are_not_stored_or_logged(client, ana, session, caplog, capsys):
+    user = await session.scalar(select(User))
+    login = await session.scalar(select(LoginSession))
+    assert ANA["password"] not in user.password_hash
+    assert ana["token"] != login.token_hash
+    await client.post("/auth/sign-in", json=ANA | {"password": "tiny secret"})
+    written = capsys.readouterr()
+    logs = written.out + written.err + caplog.text
+    assert ana["token"] not in logs and "tiny secret" not in logs
+
+
+async def test_expired_logins_are_cleared_at_the_next_sign_in(client, ana, session):
+    await session.execute(update(LoginSession).values(expires_at=utc_now()))
+    await session.commit()
+    await client.post("/auth/sign-in", json=ANA)
+    assert await session.scalar(select(func.count()).select_from(LoginSession)) == 1

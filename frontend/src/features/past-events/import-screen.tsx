@@ -6,7 +6,7 @@ import { PageHeading } from "@/components/page-heading";
 import { TextLink } from "@/components/text-link";
 import { isRedirecting } from "@/lib/query";
 import { downloadTemplate } from "./csv-template";
-import { fileProblem, importMessage, problemsByRow } from "./import-problems";
+import { fileProblem, importMessage, isUnanswered, problemsByRow } from "./import-problems";
 import { ImportResultView } from "./import-result";
 import { PAST_EVENTS_PATH, useImportPastEvents } from "./past-event-api";
 import { SheetGuide } from "./sheet-guide";
@@ -20,6 +20,8 @@ export function ImportScreen() {
 
   const failed = upload.isError && !isRedirecting(upload.error);
   const message = refused ?? (failed ? importMessage(upload.error) : null);
+  // The file is not at fault, so it is kept for another try.
+  const unanswered = failed && !refused && isUnanswered(upload.error);
   const rows = failed && !refused ? problemsByRow(upload.error) : [];
   useEffect(() => {
     if (message) problem.current?.focus();
@@ -40,7 +42,7 @@ export function ImportScreen() {
   }
 
   if (upload.data) return <ImportResultView result={upload.data} />;
-  const ready = file !== null && !failed;
+  const ready = file !== null && (!failed || unanswered);
   return (
     <>
       <PageHeading>Import past events</PageHeading>
@@ -55,7 +57,9 @@ export function ImportScreen() {
       />
       {message && (
         <section role="alert" className="mb-6 max-w-[46rem]">
-          <h2 ref={problem} tabIndex={-1} className="outline-none">Nothing was imported</h2>
+          <h2 ref={problem} tabIndex={-1} className="outline-none">
+            {unanswered ? "The import did not finish" : "Nothing was imported"}
+          </h2>
           <p className="mt-2 text-lead">{withoutOpening(message)}</p>
         </section>
       )}
@@ -64,7 +68,7 @@ export function ImportScreen() {
         {ready ? (
           <>
             <Button look="go" busy={upload.isPending && "Importing"} onClick={() => upload.mutate(file)}>
-              Import events
+              {unanswered ? "Try again" : "Import events"}
             </Button>
             {!upload.isPending && <Button look="plain" onClick={pick}>Choose another file</Button>}
           </>

@@ -3,13 +3,13 @@
 A web app for event planners: keep past events, price a new one from them, save the price you
 offered the client, and follow the event from first inquiry to completion.
 
-The API and the web app's screens work today. Browser tests for the web app are still to come.
+The API and the web app work today.
 
 ## What works today
 
 All of this is in the API and the web app:
 
-- Login with Supabase tokens, and one private workspace per login
+- Accounts with email and password, and one private workspace per account
 - Events with stages, from inquiry to completion or cancellation
 - A starting checklist for every event, plus your own tasks
 - Past events, added one at a time or imported from a CSV file that
@@ -39,8 +39,8 @@ reach the database, and `/docs` shows the interactive API reference.
 
 To see the app with sample data and no accounts, run `npm ci` and then `npm run demo` in `frontend/`.
 
-The values in `.env.example` are enough to start the API and run the tests. To call a signed-in
-endpoint yourself you need a free Supabase project; see [Setup](docs/setup.md#supabase-keys).
+The values in `.env.example` are enough to start the API and run the tests. No outside account or
+key is needed.
 
 ## Commands
 
@@ -81,7 +81,7 @@ event-planner/
 
 ## Documentation
 
-- [Setup](docs/setup.md): tools, settings, Supabase, running
+- [Setup](docs/setup.md): tools, settings, accounts, running
 - [Architecture](docs/architecture.md): how a request flows, the data model, the pricing rules
 - [API](docs/api.md): every endpoint with examples
 - [Testing](docs/testing.md): tests, the load test and its results

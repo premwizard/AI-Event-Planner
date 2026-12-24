@@ -1,6 +1,5 @@
 from functools import lru_cache
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from pydantic import Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -19,9 +18,6 @@ class Settings(BaseSettings):
     database_url: RequiredText
     # NoDecode lets the env file say "a,b" instead of a JSON list.
     cors_origins: Annotated[list[str], NoDecode, Field(min_length=1)]
-    auth_issuer: RequiredText
-    auth_jwks_url: RequiredText
-    auth_audience: RequiredText = "authenticated"
     db_pool_size: int = Field(10, ge=1)
     db_max_overflow: int = Field(5, ge=0)
     # How long a request waits for a free connection before it is told the server is busy.
@@ -36,19 +32,6 @@ class Settings(BaseSettings):
         if url.startswith("postgresql://"):
             return url.replace("postgresql://", "postgresql+psycopg://", 1)
         return url
-
-    @field_validator("auth_jwks_url")
-    @classmethod
-    def require_https_for_keys(cls, url: str) -> str:
-        # Over plain HTTP anyone on the path could swap in their own keys and sign logins.
-        parts = urlsplit(url)
-        host = parts.hostname or ""
-        local = host in ("localhost", "127.0.0.1") or host.endswith(".test")
-        # HTTP clients read these differently, so the host checked here might not be called.
-        unclear = "\\" in parts.netloc or "%" in parts.netloc
-        if host and not unclear and (parts.scheme == "https" or (parts.scheme == "http" and local)):
-            return url
-        raise ValueError("must be an https address (http only for local and .test hosts)")
 
     @field_validator("cors_origins", mode="before")
     @classmethod

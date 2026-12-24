@@ -9,8 +9,7 @@ from app.core.database import create_engine, create_session_factory
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.settings import Settings, get_settings
-from app.core.signing_keys import SigningKeys
-from app.routers import events, health, overview, past_events, pricing, tasks, workspaces
+from app.routers import accounts, events, health, overview, past_events, pricing, tasks, workspaces
 from app.services.csv_import import MAX_BYTES
 
 # Paths that take more than the default. Each key is a pattern for the whole path.
@@ -20,7 +19,6 @@ BODY_LIMITS = {"/past-events/import": MAX_BYTES + MULTIPART_OVERHEAD}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     yield
-    await app.state.signing_keys.close()
     await app.state.engine.dispose()
 
 
@@ -32,8 +30,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = create_engine(settings)
     app.state.sessions = create_session_factory(app.state.engine, settings)
-
-    app.state.signing_keys = SigningKeys(settings.auth_jwks_url)
 
     register_error_handlers(app)
     app.add_exception_handler(LoginRequired, handle_login_required)
@@ -50,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         expose_headers=["x-request-id"],
     )
     app.include_router(health.router)
+    app.include_router(accounts.router)
     app.include_router(workspaces.router)
     # Before the events router, which would read "overview" as an event id.
     app.include_router(overview.router)

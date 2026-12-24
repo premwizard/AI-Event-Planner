@@ -12,13 +12,11 @@ import pytest
 import uvicorn
 from fastapi.responses import PlainTextResponse
 from httpx import AsyncClient
-from sqlalchemy import delete
 
 from app.main import create_app
-from app.models.workspace import Workspace
 from app.routers.dependencies import CurrentWorkspace, Session
 from app.services.workspaces import get_workspace
-from tests.conftest import JWKS, bearer, make_token
+from tests.conftest import delete_user, log_in
 
 # Far more than the buffers between the two ends hold, so sending cannot finish.
 LARGE_REPLY = "x" * 20_000_000
@@ -52,7 +50,6 @@ async def tiny_pool_app(settings):
     """An app with a single database connection, and a route with a very large reply."""
     tiny = {"db_pool_size": 1, "db_max_overflow": 0, "db_pool_timeout_seconds": 0.5}
     app = create_app(settings.model_copy(update=tiny))
-    app.state.signing_keys.client.fetch_data = lambda: JWKS
     app.state.large_replies = 0
 
     @app.get("/test/large", response_class=PlainTextResponse)
@@ -66,7 +63,7 @@ async def tiny_pool_app(settings):
 
 async def test_unread_replies_do_not_block_other_requests(tiny_pool_app):
     app, user_id = tiny_pool_app, uuid.uuid4()
-    login = bearer(make_token(user_id))
+    login = await log_in(app.state.sessions, user_id)
     stalled = []
     async with serve(app) as port:
         try:
@@ -92,5 +89,4 @@ async def test_unread_replies_do_not_block_other_requests(tiny_pool_app):
             for writer in stalled:
                 writer.transport.abort()
             async with app.state.sessions() as session:
-                await session.execute(delete(Workspace).where(Workspace.owner_user_id == user_id))
-                await session.commit()
+                await delete_user(session, user_id)

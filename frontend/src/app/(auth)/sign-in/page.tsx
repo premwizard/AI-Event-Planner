@@ -7,14 +7,13 @@ import { safeReturnPath } from "@/lib/return-path";
 const TITLES: Record<AccountMode, string> = {
   "sign-in": "Sign in",
   "sign-up": "Create account",
-  reset: "Reset password",
 };
 
 type Props = PageProps<"/sign-in">;
 
 async function readMode(searchParams: Props["searchParams"]): Promise<AccountMode> {
   const { mode } = await searchParams;
-  return mode === "sign-up" || mode === "reset" ? mode : "sign-in";
+  return mode === "sign-up" ? mode : "sign-in";
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {

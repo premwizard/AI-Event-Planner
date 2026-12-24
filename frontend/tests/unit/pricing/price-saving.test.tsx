@@ -187,7 +187,7 @@ describe("unsaved numbers", () => {
     await retype("Venue cost", "5000");
     await waitFor(() => expect(onLoginRequired).toHaveBeenCalled());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    act(() => announce("SIGNED_OUT", null));
+    act(() => announce(null));
     expect(sessionStorage.getItem(DRAFT)).toContain("5000");
   });
 });

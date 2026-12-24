@@ -1,8 +1,8 @@
-// Runs the whole app with a fake login and sample data. Ctrl+C stops all of it:
+// Runs the whole app with sample data. Ctrl+C stops all of it:
 //   npm run demo
-import { spawn, spawnSync } from "node:child_process";
+// With --built it runs the production build instead, as the browser tests do.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
-import { startFakeAuth } from "../../tests/fake-auth/server.mjs";
 import { PASSWORD, NEW_PLANNER, READY_PLANNER } from "./data.mjs";
 import { prepareDatabase } from "./database.mjs";
 import { createLogins, seed } from "./seed.mjs";
@@ -10,6 +10,8 @@ import { backend, childEnvironment, frontend, readDemoSettings } from "./setting
 
 const onWindows = process.platform === "win32";
 const START_LIMIT_MS = 60_000;
+const NEXT = "node_modules/next/dist/bin/next";
+const built = process.argv.includes("--built");
 const settings = readDemoSettings();
 const children = [];
 let stopping = false;
@@ -75,12 +77,15 @@ async function waitFor(name, address) {
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(0));
 
 try {
-  const { webPort, apiPort, authPort, webUrl, apiUrl, authUrl } = settings;
-  for (const port of [webPort, apiPort, authPort]) {
+  const { webPort, apiPort, webUrl, apiUrl } = settings;
+  for (const port of [webPort, apiPort]) {
     if (await isPortTaken(port)) throw new Error(`Port ${port} is already in use`);
   }
   prepareDatabase(settings);
-  await startFakeAuth({ port: authPort });
+  if (built) {
+    const env = childEnvironment(settings);
+    execFileSync(process.execPath, [NEXT, "build"], { cwd: frontend, env, stdio: "inherit" });
+  }
 
   const api = run("API", "uv", [
     "run", "--project", backend, "--frozen",
@@ -89,7 +94,7 @@ try {
     "--loop", "app.core.event_loop:new_event_loop",
   ]);
   const web = run("Web app", process.execPath, [
-    "node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", String(webPort),
+    NEXT, built ? "start" : "dev", "-H", "127.0.0.1", "-p", String(webPort),
   ]);
   await waitFor("The API", `${apiUrl}/ready`);
   await createLogins(settings);
@@ -101,7 +106,7 @@ Demo ready at ${webUrl}
   With data:  ${READY_PLANNER.email}
   Empty:      ${NEW_PLANNER.email}
   Password:   ${PASSWORD}
-  API ${apiUrl}, login ${authUrl}
+  API ${apiUrl}
   Process ids: demo ${process.pid}, API ${api}, web ${web}
   ${seeded ? "Sample data added" : "Existing data kept. Start again from today: npm run demo:reset"}
 `);

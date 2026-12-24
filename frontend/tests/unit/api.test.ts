@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@/lib/api";
 import { ApiError } from "@/lib/api-error";
-import { getAccessToken } from "@/lib/auth";
+import { getLogin } from "@/lib/auth";
 
-vi.mock("@/lib/auth", () => ({ getAccessToken: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ getLogin: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -23,7 +23,7 @@ async function failure(request: Promise<unknown>): Promise<ApiError> {
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
-  vi.mocked(getAccessToken).mockReset().mockResolvedValue("token-1");
+  vi.mocked(getLogin).mockReset().mockReturnValue({ token: "token-1", userId: "ana", email: "" });
 });
 
 describe("apiFetch", () => {
@@ -73,7 +73,7 @@ describe("apiFetch", () => {
   });
 
   it("asks for sign-in without calling the API when nobody is signed in", async () => {
-    vi.mocked(getAccessToken).mockResolvedValue(null);
+    vi.mocked(getLogin).mockReturnValue(null);
     expect(await failure(apiFetch("/events"))).toMatchObject({ status: 401 });
     expect(fetchMock).not.toHaveBeenCalled();
   });

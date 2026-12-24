@@ -1,10 +1,10 @@
 # Event Planner web app
 
-Next.js app for planners. It talks to the API in `../backend` and signs in with Supabase.
+Next.js app for planners. It talks to the API in `../backend`, which also handles accounts and signing in.
 
 ## Run
 
-You need Node.js 22 or newer, the API running, and a Supabase project.
+You need Node.js 22 or newer and the API running.
 
 ```sh
 npm install
@@ -12,24 +12,19 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Fill in `.env.local` before starting. If a setting is missing, the page names it.
-
-In the Supabase dashboard, under Authentication, URL Configuration, add this app's address followed
-by `/**` to the redirect URLs, for example `http://localhost:3000/**`. Links in sign-up and password
-emails open `/setup` and `/new-password`.
+Without `.env.local` the app runs as a preview: every main screen opens, with empty lists, and
+nothing can be saved. The sign-in screen is at `/sign-in`.
 
 ## Demo
 
-Runs the whole app with sample data and a fake login, so no Supabase account is needed. It needs
-uv, a local Postgres server with `psql`, and creates the database `event_planner_demo`:
+Runs the whole app with sample data and two ready accounts. It needs uv, a local Postgres server with `psql`, and creates the database `event_planner_demo`:
 
 ```sh
 npm run demo         # http://localhost:3100, prints the sign-ins; Ctrl+C stops everything
 npm run demo:reset   # sample data back to the start, dated from today, while the demo runs
 ```
 
-`DEMO_WEB_PORT`, `DEMO_API_PORT` and `DEMO_AUTH_PORT` change the ports. The fake login in
-`tests/fake-auth/` listens on this machine only and refuses to start with production settings.
+`DEMO_WEB_PORT` and `DEMO_API_PORT` change the ports.
 
 ## Checks
 
@@ -37,8 +32,22 @@ npm run demo:reset   # sample data back to the start, dated from today, while th
 npm run lint
 npm run typecheck
 npm test
+npm run test:e2e
 npm run build
 ```
+
+On Windows, if every unit test fails with "failed to find the current suite", the terminal is in `c:\...`
+with a small letter. Go to the same folder with a capital `C:\` and run them again.
+
+`npm run test:e2e` builds the app, starts it with the demo's API and database, and drives it in the
+installed Chrome at 1440 and 390 pixels wide. It needs what the demo needs. The tests:
+
+- go from a new account to a finished event, with an import, a price and a one-page client quote
+- let a login expire while a price is being typed
+- check every screen with [axe](https://github.com/dequelabs/axe-core) and for sideways scroll, and
+  save a picture of each in `test-results/screens/`
+
+The build it leaves in `.next/` points at the demo. Run `npm run build` again before `npm start`.
 
 ## API types
 
@@ -59,6 +68,7 @@ src/
   lib/          settings, login, API client, money and dates
   styles/       design tokens and base styles
 tests/unit/     Vitest and Testing Library
+tests/e2e/      Playwright, in a real browser
 public/         font licences
 ```
 

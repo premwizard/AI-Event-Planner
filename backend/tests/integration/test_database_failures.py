@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.core.logging import JsonFormatter
 from app.main import create_app
 from app.routers.dependencies import Session
-from tests.conftest import JWKS, client_for
+from tests.conftest import bearer, client_for
 
 # Runs with the statement, so it would be quoted by any message that repeats the statement.
 SECRET = "private-value"
@@ -79,13 +79,9 @@ async def test_the_next_request_after_a_lost_connection_works(failing_client):
     assert (await failing_client.get("/ready")).status_code == 200
 
 
-async def test_unreachable_database_is_503_everywhere(
-    client_with_dead_database, good_auth, log_entries, monkeypatch
-):
-    keys = client_with_dead_database._transport.app.state.signing_keys
-    monkeypatch.setattr(keys.client, "fetch_data", lambda: JWKS)
+async def test_unreachable_database_is_503_everywhere(client_with_dead_database, log_entries):
     for path in ("/events", "/workspaces/me", "/ready"):
-        r = await client_with_dead_database.get(path, headers=good_auth)
+        r = await client_with_dead_database.get(path, headers=bearer("any"))
         assert (r.status_code, r.json()["error"]["code"]) == (503, "database_unavailable")
     errors = [entry["error"] for entry in log_entries if entry["level"] == "error"]
     assert errors == ["OperationalError"] * 3

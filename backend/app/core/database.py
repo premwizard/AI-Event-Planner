@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 from app.core.settings import Settings
 
 CONNECT_ARGS = {
-    # Supabase's transaction pooler cannot keep prepared statements between transactions.
+    # A transaction pooler cannot keep prepared statements between transactions.
     "prepare_threshold": None,
     # Fail quickly when the server is unreachable instead of holding the request open.
     "connect_timeout": 5,

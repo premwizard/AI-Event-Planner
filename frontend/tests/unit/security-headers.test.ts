@@ -3,18 +3,14 @@ import { contentSecurityPolicy, headerRules } from "@/lib/security-headers";
 
 const env = {
   NEXT_PUBLIC_API_URL: "https://api.example/v1",
-  NEXT_PUBLIC_SUPABASE_URL: "https://project.example",
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: "public-key",
 };
 const rule = (policy: string, name: string) =>
   policy.split("; ").find((part) => part.startsWith(`${name} `));
 
 describe("contentSecurityPolicy", () => {
-  it("lets pages talk only to this app, the API and the login service", () => {
+  it("lets pages talk only to this app and the API", () => {
     const policy = contentSecurityPolicy(env, false);
-    expect(rule(policy, "connect-src")).toBe(
-      "connect-src 'self' https://api.example https://project.example",
-    );
+    expect(rule(policy, "connect-src")).toBe("connect-src 'self' https://api.example");
     expect(rule(policy, "script-src")).toBe("script-src 'self' 'unsafe-inline'");
     expect(rule(policy, "object-src")).toBe("object-src 'none'");
     expect(rule(policy, "base-uri")).toBe("base-uri 'none'");

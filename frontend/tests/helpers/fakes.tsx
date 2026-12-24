@@ -3,32 +3,30 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 import { ApiError } from "@/lib/api-error";
-import { getSupabase } from "@/lib/auth";
+import { clearLogin, saveLogin } from "@/lib/auth";
 import { createQueryClient } from "@/lib/query";
 import { SessionProvider } from "@/lib/session";
 
-type AuthListener = (event: string, session: unknown) => void;
+const loginOf = (userId: string) => ({
+  token: `token-${userId}`,
+  userId,
+  email: `${userId}@example.test`,
+});
 
-export function sessionFor(userId: string) {
-  return { access_token: `token-${userId}`, user: { id: userId, email: `${userId}@example.test` } };
-}
-
-/** Replaces only the calls that would reach the login service. */
+/** Starts with this person signed in. The returned function changes who it is, or signs out. */
 export function fakeLogin(userId: string | null) {
-  const { auth } = getSupabase();
-  const listeners = new Set<AuthListener>();
-  const getSession = vi.spyOn(auth, "getSession").mockResolvedValue({
-    data: { session: userId ? sessionFor(userId) : null },
-    error: null,
-  } as never);
-  vi.spyOn(auth, "onAuthStateChange").mockImplementation(((listener: AuthListener) => {
-    listeners.add(listener);
-    return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
-  }) as never);
-  const announce = (event: string, id: string | null) =>
-    listeners.forEach((listener) => listener(event, id ? sessionFor(id) : null));
-  return { auth, getSession, announce };
+  const announce = (id: string | null) => (id ? saveLogin(loginOf(id)) : clearLogin());
+  announce(userId);
+  return { announce };
 }
+
+/** The API's reply to signing in or up. */
+export const loginReply = {
+  token: "token-ana",
+  expires_at: "2027-01-01T00:00:00Z",
+  user_id: "ana",
+  email: "ana@example.test",
+};
 
 export function renderApp(children: ReactNode) {
   const onLoginRequired = vi.fn();

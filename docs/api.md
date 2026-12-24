@@ -4,8 +4,8 @@ The interactive reference is at `/docs` on a running API. Ids below are examples
 
 ## Basics
 
-**Login.** Every endpoint except `/health` and `/ready` needs
-`Authorization: Bearer <Supabase token>`. A missing or bad token gets 401 `invalid_login`.
+**Login.** Every endpoint except `/health`, `/ready`, `/auth/sign-up` and `/auth/sign-in` needs
+`Authorization: Bearer <token>`. A missing or bad token gets 401 `invalid_login`.
 
 **Workspace.** Create one first. Until then other endpoints answer 404 `workspace_required`.
 You only ever see your own data; another workspace's row is 404.
@@ -50,11 +50,13 @@ Every error has this shape:
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `invalid_cursor` | The page cursor is damaged or belongs to another list |
+| 400 | `wrong_credentials` | The email and password do not match |
 | 401 | `invalid_login` | Token missing, expired or not valid |
 | 404 | `workspace_required` | Create a workspace first |
 | 404 | `event_not_found`, `task_not_found`, `client_quote_not_found` | No such row in your workspace |
 | 404 | `not_found` | No such path |
 | 405 | `method_not_allowed` | The path does not take this method |
+| 409 | `email_taken` | The email already has an account |
 | 409 | `workspace_exists` | You already have a workspace |
 | 409 | `event_closed` | The event is completed or cancelled |
 | 409 | `use_complete` | Use the complete endpoint to reach `completed` |
@@ -68,10 +70,10 @@ Every error has this shape:
 | 413 | `file_too_large` | The CSV file is over 1 MB |
 | 422 | `validation_error` | A value is not valid; `details` names the field |
 | 422 | `invalid_csv` | The CSV was rejected and nothing was imported |
+| 429 | `too_many_tries` | Too many wrong passwords; wait a minute |
 | 500 | `internal_error` | Something went wrong; quote the request id |
 | 503 | `server_busy` | No database connection was free; try again |
 | 503 | `database_unavailable` | The database cannot be reached |
-| 503 | `login_unavailable` | The signing keys cannot be fetched |
 
 ## Health
 
@@ -84,6 +86,24 @@ Both answer:
 
 ```json
 {"status": "ok"}
+```
+
+## Accounts
+
+| Endpoint | Does |
+|---|---|
+| `POST /auth/sign-up` | Create an account and sign in (201) |
+| `POST /auth/sign-in` | Sign in |
+| `POST /auth/sign-out` | End this login (204, no body) |
+
+Signing up and in take the same body. A new password needs at least 8 characters.
+
+```json
+{"email": "asha@example.com", "password": "correct horse"}
+```
+
+```json
+{"token": "kX3v...", "expires_at": "2027-01-23T10:00:00Z", "user_id": "0b0a6c1e-6f0a-4a55-9a43-0d6a1c1c7e52", "email": "asha@example.com"}
 ```
 
 ## Workspace

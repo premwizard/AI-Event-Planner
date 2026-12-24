@@ -29,7 +29,6 @@ def test_origins_cannot_be_empty(valid_env, monkeypatch):
 
 def test_defaults(valid_env):
     settings = Settings(_env_file=None)
-    assert settings.auth_audience == "authenticated"
     assert (settings.db_pool_size, settings.db_max_overflow) == (10, 5)
     assert settings.statement_timeout_ms == 5000
 
@@ -45,7 +44,7 @@ def test_plain_postgres_url_uses_the_async_driver(valid_env, monkeypatch):
     assert url == "postgresql+psycopg://user:secret@db.test:6543/postgres"
 
 
-@pytest.mark.parametrize("name", ["DATABASE_URL", "AUTH_ISSUER", "AUTH_JWKS_URL", "AUTH_AUDIENCE"])
+@pytest.mark.parametrize("name", ["DATABASE_URL"])
 def test_empty_values_are_rejected_by_name(valid_env, monkeypatch, name):
     monkeypatch.setenv(name, "  ")
     with pytest.raises(ValidationError, match=name.lower()):
@@ -54,10 +53,10 @@ def test_empty_values_are_rejected_by_name(valid_env, monkeypatch, name):
 
 def test_startup_errors_do_not_print_values(valid_env, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:s3cret@h.test/d")
-    monkeypatch.delenv("AUTH_ISSUER")
+    monkeypatch.delenv("CORS_ORIGINS")
     with pytest.raises(ValidationError) as error:
         Settings(_env_file=None)
-    assert "auth_issuer" in str(error.value)
+    assert "cors_origins" in str(error.value)
     assert "s3cret" not in str(error.value)
 
 
