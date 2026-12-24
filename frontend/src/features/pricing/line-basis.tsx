@@ -83,6 +83,7 @@ function Source({ line, evidence }: Pick<LineBasisProps, "line" | "evidence">) {
         <>
           <p>Chosen quote</p>
           <p className="[overflow-wrap:anywhere]">{line.vendors.join(", ")}</p>
+          {line.tax_not_stated && <p><span className="mark mx-0!">Tax not stated</span></p>}
           {evidence}
         </>
       );

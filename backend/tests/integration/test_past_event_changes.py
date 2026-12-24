@@ -59,7 +59,8 @@ async def test_put_corrects_an_event_finished_in_the_app(planner_client):
     r = await planner_client.put(f"/past-events/{event['id']}", json=CORRECTED)
     assert r.status_code == 200
     saved = (await planner_client.get(f"/events/{event['id']}")).json()
-    assert saved == event | CORRECTED | {"needed_categories": ["venue", "decor"]}
+    used = ["venue", "decor"]
+    assert saved == event | CORRECTED | {"needed_categories": used, "cost_categories": used}
     assert saved["client_name"] == "Meera"
     assert (await planner_client.get(f"/client-quotes/{quote['id']}")).json() == quote
 

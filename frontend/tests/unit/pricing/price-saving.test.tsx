@@ -236,6 +236,19 @@ describe("not needed", () => {
     expect(screen.queryByText("The saved price has changed")).not.toBeInTheDocument();
   });
 
+  it("loads the event again after a lost reply, and still offers the way back", async () => {
+    const api = withMusic(music);
+    const remove = api.handlers["PATCH "]!;
+    api.handlers["PATCH "] = (body, call) => {
+      remove(body, call);
+      throw new ApiError(0, "timeout", "It may have been saved.", [], true);
+    };
+    await open();
+    await press("Not needed");
+    expect(await screen.findByRole("button", { name: "Add it back" })).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("It may have been saved.");
+  });
+
   it("is not offered for the last category", async () => {
     fakeApi({ event: event({ needed_categories: ["music"] }), price: price({ lines: [music], known_total: null }) });
     await open();

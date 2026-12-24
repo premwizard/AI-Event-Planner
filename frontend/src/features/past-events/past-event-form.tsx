@@ -80,7 +80,7 @@ export function PastEventForm(props: PastEventFormProps) {
   const onAField = FIELDS.some((field) => fieldMessage(error, apiField(field))) || costsProblem;
 
   return (
-    <form ref={form} noValidate onSubmit={handleSubmit} className="max-w-[34rem]">
+    <form ref={form} method="post" noValidate onSubmit={handleSubmit} className="max-w-[34rem]">
       <div className="space-y-4">
         <TextField label="Event name" maxLength={NAME_LIMIT} {...text("name")} />
         <SelectField

@@ -1,7 +1,7 @@
 """Parses one PDF in its own process, and cleans extracted text.
 
-Run as a script: PDF on standard input, one JSON answer on standard output. It imports
-nothing from the app, so it starts without settings or secrets.
+Run as a script: PDF on standard input, one JSON answer on standard output. It imports nothing
+from the app but its neighbour pdf_layout.py, so it starts without settings or secrets.
 """
 
 import io
@@ -11,13 +11,12 @@ import sys
 import threading
 import time
 import unicodedata
-from collections import Counter
 
 # Exit statuses, so the parent can tell a limit from a crash.
 OUT_OF_MEMORY = 77
 OUT_OF_TIME = 78
-# Columns further apart than this share of the text height are separate words.
-TOUCHING = 0.1
+# What programs fill the end of a file up with.
+PADDING = b"\0\t\n\f\r \x1a"
 LINE_BREAKS = str.maketrans({"\r": "\n", "\f": "\n", "\v": "\n", "\u2028": "\n", "\u2029": "\n"})
 
 
@@ -35,67 +34,43 @@ def clean_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")
 
 
-def join_columns(ty_groups, char_width, *_unused) -> str:
-    """Replaces pypdf's line builder, which can glue neighbouring numbers together."""
-    lines = []
-    for groups in ty_groups.values():
-        line, end = "", None
-        for group in groups:
-            if end is not None and abs(group["tx"] - end) > group["font_height"] * TOUCHING:
-                column = int(group["tx"] // char_width) if char_width > 0 else 0
-                line += " " * max(1, min(column - len(line), 200))
-            line += group["text"]
-            end = group["displaced_tx"]
-        lines.append(line)
-    return "\n".join(lines)
-
-
-def page_text(page) -> str:
-    plain = page.extract_text()
-    if not plain.strip():
-        return ""
-    if page.rotation:
-        from pypdf import PdfWriter
-
-        # Only a page that belongs to a writer can be turned.
-        page = PdfWriter().add_page(page)
-        page.transfer_rotation_to_content()
-    arranged = page.extract_text(extraction_mode="layout", layout_mode_strip_rotated=False)
-    # The arranged version skips some kinds of embedded text. Never lose any of it.
-    if Counter("".join(plain.split())) - Counter("".join(arranged.split())):
-        return plain
-    return arranged
-
-
-def read_pdf(data: bytes, max_pages: int, max_characters: int) -> list[str]:
-    from pypdf import PasswordType, PdfReader
-    from pypdf._text_extraction import _layout_mode
-
-    _layout_mode.fixed_width_page = join_columns
-    # A cut-off file can otherwise be "repaired" into a quote with rows missing.
-    if b"%%EOF" not in data[-4096:]:
+def check_ending(data: bytes) -> None:
+    """A cut-off file could be "repaired" into a quote with rows missing, or with the old price
+    when what is missing is a correction, which PDF programs add at the end."""
+    ending = data.rstrip(PADDING)[-1024:]
+    if not ending.endswith(b"%%EOF") or b"startxref" not in ending:
         raise Refused("damaged")
+
+
+def read_pdf(data: bytes, max_pages: int, max_characters: int) -> dict:
+    from pdf_layout import read_page
+    from pypdf import PasswordType, PdfReader
+
+    check_ending(data)
     reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted and reader.decrypt("") == PasswordType.NOT_DECRYPTED:
         raise Refused("encrypted")
     if len(reader.pages) > max_pages:
         raise Refused("too_many_pages")
-    pages, total = [], 0
-    for page in reader.pages:
-        pages.append(clean_text(page_text(page)))
+    pages, unread, total = [], [], 0
+    for number, page in enumerate(reader.pages, 1):
+        content = read_page(page)
+        pages.append(clean_text(content.text))
+        if content.unread:
+            unread.append(number)
         total += len(pages[-1])
         if total > max_characters:
             raise Refused("too_much_text")
-    if not any(page.strip() for page in pages):
-        raise Refused("image_only" if any(len(page.images) for page in reader.pages) else "empty")
-    return pages
+    if not any(text.strip() and number not in unread for number, text in enumerate(pages, 1)):
+        raise Refused("image_only" if unread else "empty")
+    return {"pages": pages, "unread": unread}
 
 
 def answer(data: bytes, max_pages: int, max_characters: int) -> dict:
     from pypdf.errors import DependencyError, FileNotDecryptedError, LimitReachedError
 
     try:
-        return {"pages": read_pdf(data, max_pages, max_characters)}
+        return read_pdf(data, max_pages, max_characters)
     except Refused as refused:
         return {"error": str(refused)}
     except (MemoryError, LimitReachedError):
@@ -177,7 +152,9 @@ def main() -> None:
     max_pages, max_characters, max_memory, lifetime = (int(value) for value in sys.argv[1:])
     limit_time(lifetime)
     data = sys.stdin.buffer.read()
-    import pypdf  # noqa: F401  (loaded first so the limit covers the file, not the library)
+    # Last, so that no file next to this one can take the place of a library.
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+    import pdf_layout  # noqa: F401  (loaded first so the limit covers the file, not the library)
 
     limit_memory(max_memory)
     sys.stdout.write(json.dumps(answer(data, max_pages, max_characters)))

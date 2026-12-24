@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useRef, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { Notice } from "@/components/notice";
 import { PageHeading } from "@/components/page-heading";
@@ -20,9 +20,21 @@ export function EventsScreen() {
   const today = useToday();
   const overview = useOverview(today);
   const events = overview.data?.pages.flatMap((page) => page.items);
+  const wall = useRef<HTMLDivElement>(null);
+  // A failed next page has its own message below the events. Trying a new day again clears its
+  // error, but the message stays until the day is here, or the pressed button would vanish.
+  const tryingAgain = overview.isPending && overview.errorUpdateCount > 0;
+  const outdated =
+    tryingAgain || (overview.isError && !overview.isFetchNextPageError && !isRedirecting(overview.error));
+
+  async function refresh() {
+    const { isSuccess } = await overview.refetch();
+    // The pressed button goes away with its message.
+    if (isSuccess) wall.current?.focus({ preventScroll: true });
+  }
 
   if (today && events?.length === 0 && !overview.hasNextPage) return <NoEvents />;
-  if (!events && overview.isError && !isRedirecting(overview.error)) {
+  if (!events && outdated) {
     return <LoadingFailed error={overview.error} onRetry={() => overview.refetch()} />;
   }
   return (
@@ -32,8 +44,19 @@ export function EventsScreen() {
         {/* Holds the line until the browser knows the date, so the page does not jump. */}
         {today ? formatDay(today, "weekday") : "\u00a0"}
       </PageHeading>
+      {events && outdated && (
+        <div className="flex flex-wrap items-center gap-x-4">
+          <p role="status">Your events could not be refreshed, so some may be out of date.</p>
+          <Button look="plain" busy={overview.isFetching && "Loading"} onClick={refresh}>Try again</Button>
+        </div>
+      )}
       {today && (
-        <div style={{ "--month-lines": monthLines(today) } as CSSProperties}>
+        <div
+          ref={wall}
+          tabIndex={-1}
+          className="outline-none"
+          style={{ "--month-lines": monthLines(today) } as CSSProperties}
+        >
           <MonthNames today={today} />
           {events ? (
             <EventWall

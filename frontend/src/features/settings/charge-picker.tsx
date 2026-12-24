@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { describeControl } from "@/components/field";
 import type { ChargeKind } from "./settings-draft";
 import { ValueInput } from "./value-input";
 
@@ -21,7 +22,7 @@ interface ChargePickerProps {
 /** Three ways to charge. Only the chosen one has a value to fill in. */
 export function ChargePicker({ kind, values, onKindChange, onValueChange, error }: ChargePickerProps) {
   const noteId = useId();
-  const errorId = useId();
+  const valueId = useId();
   return (
     <fieldset aria-describedby={noteId}>
       <legend className="font-narrow text-title leading-[1.1] font-bold">How you charge</legend>
@@ -54,10 +55,9 @@ export function ChargePicker({ kind, values, onKindChange, onValueChange, error 
                 </label>
                 {chosen && (
                   <ValueInput
+                    {...describeControl(valueId, { label: option.name, error })}
                     name="charge_value"
                     aria-label={option.kind === "flat_fee" ? option.name : `${option.name}, percent`}
-                    aria-invalid={error ? true : undefined}
-                    aria-describedby={error ? errorId : undefined}
                     percent={option.kind !== "flat_fee"}
                     value={values[option.kind]}
                     onChange={onValueChange}
@@ -65,7 +65,7 @@ export function ChargePicker({ kind, values, onKindChange, onValueChange, error 
                 )}
               </div>
               {chosen && error && (
-                <p id={errorId} className="pb-3 text-right font-bold text-late">{error}</p>
+                <p id={`${valueId}-error`} className="pb-3 text-right font-bold text-late">{error}</p>
               )}
             </div>
           );

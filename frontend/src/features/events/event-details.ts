@@ -43,6 +43,25 @@ export function draftFrom(details: Partial<EventDetails> = {}): EventDraft {
   };
 }
 
+/** Whether leaving now would lose something. */
+export function isFilledIn(draft: EventDraft): boolean {
+  return Object.values(draft).some((value) => value.length > 0);
+}
+
+/**
+ * Only what differs from what the form started with. Sending the rest as well would undo a
+ * change made in another tab meanwhile.
+ */
+export function changesFrom(start: Partial<EventDetails>, details: EventDetails): Partial<EventDetails> {
+  const changed = EVENT_FIELDS.filter((field) => asText(start[field]) !== asText(details[field]));
+  return Object.fromEntries(changed.map((field) => [field, details[field]]));
+}
+
+/** The order in which categories were ticked means nothing. */
+function asText(value: EventDetails[EventField] | undefined): string {
+  return Array.isArray(value) ? [...value].sort().join() : String(value);
+}
+
 /** Accepts "120" and "1,200". Returns null for anything that is not a whole number of guests. */
 export function readGuests(text: string): number | null {
   const plain = text.trim();

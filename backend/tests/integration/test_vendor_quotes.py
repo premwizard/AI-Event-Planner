@@ -83,6 +83,7 @@ async def test_corrections_keep_the_place_in_the_document(planner_client, event,
 async def test_a_confirmed_quote_cannot_be_broken(planner_client, event):
     quote = await add_quote(planner_client, event.id, selected=True)
     path = f"/vendor-quotes/{quote['id']}"
+    quote = (await planner_client.get(path)).json()
     r = await planner_client.put(path, json=quote_data(total="5", confirm=False))
     assert (r.status_code, r.json()["error"]["code"]) == (422, "quote_incomplete")
     assert (await planner_client.get(path)).json() == quote

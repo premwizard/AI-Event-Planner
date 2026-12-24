@@ -27,14 +27,18 @@ interface CompletionFormProps {
 
 export function CompletionForm({ event, price, onClose, onCompleted }: CompletionFormProps) {
   const { format } = useMoney();
-  const needed = event.needed_categories;
+  // Wider than the event's list: a chosen quote can pay for more than was planned.
+  const needed = event.cost_categories ?? event.needed_categories;
   const [draft, setDraft] = useState<CompletionDraft>(() => startDraft(needed, price, format));
   const [checked, setChecked] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const complete = useCompleteEvent(event.id, onCompleted);
 
-  const rows = CATEGORIES.filter((category) => draft[category]);
-  const unplanned = CATEGORIES.filter((category) => !draft[category]);
+  // Also what only the API knows to be missing, or its message would have no place.
+  const isAsked = (category: Category) =>
+    Boolean(draft[category] || fieldMessage(complete.error, `costs.${category}`)) || needed.includes(category);
+  const rows = CATEGORIES.filter(isAsked);
+  const unplanned = CATEGORIES.filter((category) => !isAsked(category));
   const hasSuggestions = Object.values(draft).some((cost) => cost.suggested);
   const { problems } = checkCompletion(draft, needed);
 
@@ -75,7 +79,7 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
   const showError = complete.isError && !complete.isPending && !isRedirecting(complete.error);
 
   return (
-    <form ref={form} noValidate onSubmit={handleSubmit} className="mt-s6 max-w-[46rem]">
+    <form ref={form} method="post" noValidate onSubmit={handleSubmit} className="mt-s6 max-w-[46rem]">
       <h2 tabIndex={-1} className="outline-none">What did it cost?</h2>
       {hasSuggestions && (
         <p className="mt-2 text-pencil">
@@ -94,7 +98,7 @@ export function CompletionForm({ event, price, onClose, onCompleted }: Completio
             problem={problemWith(category)}
             onType={(text) => type(category, text)}
             onConfirm={() => confirm(category)}
-            // Only a row the planner has just added starts out empty and unplanned.
+            // Only a row that was just added starts out empty and unplanned.
             autoFocus={!needed.includes(category)}
           />
         ))}

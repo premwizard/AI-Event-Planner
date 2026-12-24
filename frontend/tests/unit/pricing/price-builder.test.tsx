@@ -56,6 +56,15 @@ describe("the lines", () => {
     expect(row("Music").getByText(/From only/)).toBeVisible();
   });
 
+  it("say when a chosen quote does not state its tax", async () => {
+    const chosen = (category: "music" | "decor", tax_not_stated?: boolean) =>
+      line(category, { basis: "selected_quote", amount: "900.00", vendors: ["Raga"], tax_not_stated });
+    fakeApi({ price: price({ lines: [chosen("music", true), chosen("decor")] }) });
+    await open();
+    expect(row("Music").getByText("Tax not stated")).toBeVisible();
+    expect(row("Decor").queryByText("Tax not stated")).not.toBeInTheDocument();
+  });
+
   it("offer the way back from a typed number and return focus to the field", async () => {
     const api = fakeApi({ price: price({ lines: [catering] }) });
     api.handlers["POST /price/preview"] = (body: PriceUpdate) =>

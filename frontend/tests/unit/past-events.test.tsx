@@ -103,6 +103,25 @@ describe("adding", () => {
     await waitFor(() => expect(venue).toHaveAccessibleDescription("Enter an amount from 0"));
     expect(venue).toHaveFocus();
   });
+
+  it("marks the list as old when the reply was lost, because the planner is told to check it", async () => {
+    fakeApi({
+      "POST /past-events": () => {
+        throw new ApiError(0, "timeout", "Check first.", [], true);
+      },
+    });
+    const { client } = renderInWorkspace(<AddPastEvent />);
+    client.setQueryData(["past-events", "list"], { pages: [], pageParams: [] });
+    await type("Event name", "Lost");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Type" }), "other");
+    await type("Date", "2025-02-10");
+    await type("Guests", "10");
+    await type("Venue cost", "100");
+    await type("Charged to the client", "200");
+    await userEvent.click(screen.getByRole("button", { name: "Add past event" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check first.");
+    expect(client.getQueryState(["past-events", "list"])?.isInvalidated).toBe(true);
+  });
 });
 
 describe("correcting", () => {

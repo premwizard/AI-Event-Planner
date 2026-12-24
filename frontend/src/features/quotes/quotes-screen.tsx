@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { Button } from "@/components/button";
 import { LoadingLines } from "@/components/loading-lines";
 import { Notice } from "@/components/notice";
@@ -12,11 +11,13 @@ import { classNames } from "@/lib/class-names";
 import { ACTIVE_STAGES, CATEGORIES, CATEGORY_NAMES, type Category } from "@/lib/event-names";
 import { isRedirecting } from "@/lib/query";
 import { useMoney } from "@/lib/use-money";
+import { ChoiceFailures } from "./choice-failures";
 import { ChosenBar } from "./chosen-bar";
 import { ComparisonTable } from "./comparison-table";
 import { EventLine } from "./event-line";
-import { newQuotePath, quotesPath, useComparison, useQuotes, useSelectQuote, type Comparison } from "./quote-api";
+import { newQuotePath, quotesPath, useComparison, useQuotes, type Comparison, type QuoteSummary } from "./quote-api";
 import { UncheckedQuotes } from "./unchecked-quotes";
+import { useChoices, type Choices } from "./use-choices";
 
 interface QuotesScreenProps {
   eventId: string;
@@ -27,6 +28,8 @@ interface QuotesScreenProps {
 export function QuotesScreen({ eventId, wanted }: QuotesScreenProps) {
   const event = useEventQuery(eventId);
   const quotes = useQuotes(eventId);
+  // Kept here, so that a choice that fails is still reported after opening another category.
+  const choices = useChoices();
   const all = quotes.data?.items ?? [];
   const quoted = new Set(all.filter((quote) => quote.status === "confirmed").flatMap((q) => q.categories));
   const offered = CATEGORIES.filter(
@@ -52,7 +55,7 @@ export function QuotesScreen({ eventId, wanted }: QuotesScreenProps) {
         <>
           <UncheckedQuotes eventId={eventId} quotes={all} />
           <CategoryNav eventId={eventId} categories={offered} current={category} quoted={quoted} />
-          <CategoryQuotes key={category} eventId={eventId} category={category} readOnly={!open} />
+          <CategoryQuotes key={category} eventId={eventId} category={category} quotes={all} choices={choices} readOnly={!open} />
         </>
       ) : (
         <div className="pt-6"><LoadingLines label="Loading the quotes" rows={5} /></div>
@@ -92,15 +95,15 @@ function CategoryNav({ eventId, categories, current, quoted }: CategoryNavProps)
 interface CategoryQuotesProps {
   eventId: string;
   category: Category;
+  quotes: QuoteSummary[];
+  choices: Choices;
   readOnly: boolean;
 }
 
-function CategoryQuotes({ eventId, category, readOnly }: CategoryQuotesProps) {
-  const { data: comparison, error, refetch, isFetching } = useComparison(eventId, category);
+function CategoryQuotes({ eventId, category, quotes, choices, readOnly }: CategoryQuotesProps) {
+  const compared = useComparison(eventId, category);
   const price = usePriceQuery(eventId);
-  const select = useSelectQuote();
-  // Choices on their way to the API. Shown at once, and taken back when saving fails.
-  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const { data: comparison, error, refetch, isFetching } = compared;
 
   if (!comparison) {
     return (
@@ -113,32 +116,46 @@ function CategoryQuotes({ eventId, category, readOnly }: CategoryQuotesProps) {
       </div>
     );
   }
-  if (comparison.quotes.length === 0) return <NoQuotes comparison={comparison} />;
+  const failures = <ChoiceFailures failed={choices.failed} quotes={quotes} />;
+  if (comparison.quotes.length === 0) return <>{failures}<NoQuotes comparison={comparison} /></>;
 
-  function choose(id: string, selected: boolean) {
-    setPending((now) => ({ ...now, [id]: selected }));
-    const settle = () =>
-      setPending((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== id)));
-    // Not mutate(), which forgets the first of two quick choices.
-    select.mutateAsync({ id, selected }).then(settle, settle);
+  // The bar shows both: the comparison knows what is paid twice.
+  const outdated = [price, compared].filter(didNotLoad);
+  async function retry(): Promise<boolean> {
+    const results = await Promise.all(outdated.map((query) => query.refetch()));
+    return results.every((result) => result.isSuccess);
   }
   return (
-    <div className="clear-of-bar">
+    // Room for the bar at its highest, with a message and large amounts.
+    <div className="clear-of-bar [--bar-room:11rem] max-narrow:[--bar-room:18rem]">
       <ComparisonTable
         eventId={eventId}
         comparison={comparison}
-        pending={pending}
+        pending={choices.pending}
         readOnly={readOnly}
-        onSelect={choose}
+        onSelect={choices.choose}
       />
-      {select.isError && !isRedirecting(select.error) && (
-        <p role="alert" className="mt-4 font-bold text-late">Your choice was not saved. {messageFor(select.error)}</p>
-      )}
-      {price.data && !readOnly && (
-        <ChosenBar eventId={eventId} comparison={comparison} price={price.data} busy={select.isPending} />
+      {failures}
+      {!readOnly && (price.data || outdated.length > 0) && (
+        <ChosenBar
+          eventId={eventId}
+          comparison={comparison}
+          price={price.data}
+          busy={Object.keys(choices.pending).length > 0}
+          failed={outdated.length > 0}
+          retrying={outdated.some((query) => query.isFetching)}
+          onRetry={retry}
+        />
       )}
     </div>
   );
+}
+
+type LoadState = Pick<ReturnType<typeof usePriceQuery>, "data" | "error" | "errorUpdateCount">;
+
+/** Also true during another try, which clears the error of a query that never had data. */
+function didNotLoad({ data, error, errorUpdateCount }: LoadState | ReturnType<typeof useComparison>): boolean {
+  return error ? !isRedirecting(error) : !data && errorUpdateCount > 0;
 }
 
 function NoQuotes({ comparison }: { comparison: Comparison }) {

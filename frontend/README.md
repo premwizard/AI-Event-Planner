@@ -17,7 +17,8 @@ nothing can be saved. The sign-in screen is at `/sign-in`.
 
 ## Demo
 
-Runs the whole app with sample data and two ready accounts. It needs uv, a local Postgres server with `psql`, and creates the database `event_planner_demo`:
+Runs the whole app with sample data and two ready accounts. It needs uv and a local Postgres server,
+version 15 or later, with `psql`. It creates the database `event_planner_demo`:
 
 ```sh
 npm run demo         # http://localhost:3100, prints the sign-ins; Ctrl+C stops everything
@@ -28,7 +29,12 @@ The demo reads uploaded quotes with `AI_MODEL` and `AI_API_KEY` from `backend/.e
 a key, `npm run demo -- --sample-ai` uses a simple stand-in that understands plain price lists. Uploaded
 files go to a temporary folder.
 
-`DEMO_WEB_PORT` and `DEMO_API_PORT` change the ports.
+`DEMO_WEB_PORT` and `DEMO_API_PORT` change the ports. `DEMO_DATABASE_URL` names another server, for
+example Postgres on port 5433 (see [Postgres version](../docs/setup.md#postgres-version)):
+
+```sh
+DEMO_DATABASE_URL=postgresql://localhost:5433/event_planner_demo npm run demo
+```
 
 ## Checks
 

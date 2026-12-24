@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { eventKeys } from "@/features/events/event-queries";
-import { hasCode } from "@/lib/api-error";
+import { hasCode, mayHaveSaved } from "@/lib/api-error";
 import { CATEGORIES, type Category } from "@/lib/event-names";
 import { savedChoices, savedKey, withAmount } from "./price-draft";
 import { priceKeys, pricingApi, type PriceOut } from "./pricing-queries";
@@ -24,12 +24,12 @@ export function useNeededCategories(eventId: string, draft: PriceDraft) {
     const [event, before] = await Promise.all([pricingApi.event(eventId), pricingApi.price(eventId)]);
     const rest = event.needed_categories.filter((one) => one !== category);
     if (rest.length === 0) return;
-    await pricingApi.setNeeded(eventId, rest);
-    const price = await pricingApi.price(eventId);
     const amount = savedChoices(before, (value) => value).amounts[category] ?? null;
-    // Before the price without this line, so its place on the screen never closes up.
+    // Before the price without this line, so its place on the screen never closes up. Also
+    // before the request: if only its reply is lost, the line can still be put back.
     setRemoved((others) => ({ ...others, [category]: amount }));
-    await showSaved(price, before);
+    await pricingApi.setNeeded(eventId, rest);
+    await showSaved(await pricingApi.price(eventId), before);
   }
 
   async function restore(category: Category) {
@@ -69,8 +69,9 @@ export function useNeededCategories(eventId: string, draft: PriceDraft) {
     // Two quick presses run one after the other, or the second would undo the first.
     scope: { id: `needed-categories-${eventId}` },
     onError: (error) => {
-      if (hasCode(error, "event_closed")) {
-        void client.invalidateQueries({ queryKey: eventKeys.one(eventId) });
+      // Closed in another tab, or saved without a reply. Loading it again shows it as it is now.
+      if (hasCode(error, "event_closed") || mayHaveSaved(error)) {
+        void client.invalidateQueries({ queryKey: eventKeys.all });
       }
     },
   });

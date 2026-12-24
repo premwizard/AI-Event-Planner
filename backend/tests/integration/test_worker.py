@@ -1,9 +1,11 @@
 """The real queue and worker, on rows that are really committed."""
 
 import asyncio
+import contextlib
 import signal
 import subprocess
 import sys
+import time
 import uuid
 
 import pytest
@@ -15,6 +17,10 @@ from app.jobs.worker import recover_jobs, run_worker
 from tests.ai.fake_model import FakeModel
 from tests.factories import create_event
 from tests.quote_helpers import upload
+
+WINDOWS = sys.platform == "win32"
+# Windows cannot send Ctrl+C to one process, only Ctrl+Break.
+REQUESTS_TO_STOP = [signal.CTRL_BREAK_EVENT] if WINDOWS else [signal.SIGTERM, signal.SIGINT]
 
 
 @pytest.fixture
@@ -79,26 +85,88 @@ async def test_a_killed_workers_job_is_done_by_the_next_one(real_planner, app, d
     assert len(model.prompts) == 1
 
 
-async def test_one_command_starts_it_and_a_request_to_stop_ends_it(settings, monkeypatch, tmp_path):
+@pytest.fixture
+def start_worker(settings, monkeypatch):
+    """Starts the real command in its own process, and leaves nothing behind."""
     monkeypatch.setenv("DATABASE_URL", settings.database_url)
     monkeypatch.setenv("CORS_ORIGINS", "http://allowed.test")
-    monkeypatch.setenv("STORAGE_FOLDER", str(tmp_path))
+    monkeypatch.setenv("STORAGE_FOLDER", str(settings.storage_folder))
     monkeypatch.setenv("AI_API_KEY", "")
-    windows = sys.platform == "win32"
-    flags = subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0
-    process = subprocess.Popen(  # noqa: ASYNC220
-        [sys.executable, "-m", "app.jobs.worker"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        creationflags=flags,
-    )
-    try:
-        assert b"worker_started" in await asyncio.to_thread(process.stdout.readline)
+
+    @contextlib.contextmanager
+    def start(module="app.jobs.worker"):
+        # A script that starts it with "&" leaves Ctrl+C ignored, which a new process inherits.
+        before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            process = subprocess.Popen(
+                [sys.executable, "-m", module],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0,
+            )
+        finally:
+            signal.signal(signal.SIGINT, before)
+        # Leaving this closes the pipe and waits, also after a failure.
+        with process:
+            try:
+                yield process
+            finally:
+                process.kill()
+
+    return start
+
+
+async def wait_for_line(process, words: bytes) -> None:
+    lines = []
+    while line := await asyncio.to_thread(process.stdout.readline):
+        lines.append(line)
+        if words in line:
+            return
+    pytest.fail(f"The worker ended early: {lines}")
+
+
+async def assert_it_ends_well(process) -> bytes:
+    output, _ = await asyncio.to_thread(process.communicate, timeout=20)
+    assert (process.returncode, b"worker_stopped" in output) == (0, True), output
+    return output
+
+
+@pytest.mark.parametrize("request_to_stop", REQUESTS_TO_STOP)
+async def test_an_idle_worker_stops_at_once(start_worker, request_to_stop):
+    with start_worker() as process:
+        await wait_for_line(process, b"worker_started")
         await asyncio.sleep(3)
         assert process.poll() is None
-        process.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGTERM)
-        output, _ = await asyncio.to_thread(process.communicate, timeout=20)
-    finally:
-        process.kill()
-        process.stdout.close()
-    assert (process.returncode, b"worker_stopped" in output) == (0, True), output
+        asked = time.monotonic()
+        process.send_signal(request_to_stop)
+        await assert_it_ends_well(process)
+        assert time.monotonic() - asked < 10
+
+
+@pytest.mark.parametrize("delay", [0, 0.1, 0.3])
+async def test_a_worker_can_be_stopped_while_it_starts(start_worker, delay):
+    with start_worker() as process:
+        await wait_for_line(process, b"worker_started")
+        await asyncio.sleep(delay)
+        process.send_signal(REQUESTS_TO_STOP[0])
+        await assert_it_ends_well(process)
+
+
+@pytest.mark.parametrize("request_to_stop", REQUESTS_TO_STOP)
+@pytest.mark.parametrize("times", [1, 2])
+async def test_a_running_job_is_finished_before_the_worker_stops(
+    real_planner, app, document, start_worker, monkeypatch, request_to_stop, times
+):
+    monkeypatch.setenv("SAMPLE_READER_SECONDS", "4")
+    with start_worker("tests.ai.sample_worker") as process:
+        async with asyncio.timeout(20):
+            while (await look(real_planner, document))["status"] != "reading":  # noqa: ASYNC110
+                await asyncio.sleep(0.1)
+        for _ in range(times):
+            process.send_signal(request_to_stop)
+            await asyncio.sleep(0.5)
+        # Otherwise the job was already done and this shows nothing.
+        assert (await look(real_planner, document))["status"] == "reading"
+        output = await assert_it_ends_well(process)
+    assert (await look(real_planner, document))["status"] == "ready", output
+    assert await job_of(app, document) is None

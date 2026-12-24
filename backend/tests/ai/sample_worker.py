@@ -2,8 +2,11 @@
 
 It understands only simple quotes: the vendor on the first line, then one line per item that
 ends in its amount. Start it like the worker: python -m tests.ai.sample_worker
+SAMPLE_READER_SECONDS makes it as slow as a real service, for tests that need a running job.
 """
 
+import asyncio
+import os
 import re
 
 from app.ai.quote_extraction import QuoteReading
@@ -39,12 +42,13 @@ def read_lines(text: str) -> QuoteReading:
 
 
 class SampleReader:
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, *, include_raw):
         return self
 
-    async def ainvoke(self, messages) -> QuoteReading:
+    async def ainvoke(self, messages) -> dict:
+        await asyncio.sleep(float(os.environ.get("SAMPLE_READER_SECONDS", "0")))
         pages = re.findall(r'<page number="\d+">\n(.*?)\n</page>', messages[1].content, re.S)
-        return read_lines("\n".join(pages))
+        return {"raw": None, "parsed": read_lines("\n".join(pages)), "parsing_error": None}
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 from app.models.enums import Category, ChargeKind, EventType
 from app.models.event import Event
 from app.schemas.fields import ChargeValue, Money, TwoPlaces
+from app.services.chosen_quotes import ChosenVendors
 from app.services.pricing import Basis, PastEvent, PriceResult
 
 
@@ -66,6 +67,8 @@ class PriceLineDetail(PriceLineOut):
     past_amount: TwoPlaces | None
     # Who was chosen for this. Never part of a saved quote.
     vendors: list[str]
+    # A chosen vendor's tax may come on top of this amount: the quote gives no amount for it.
+    tax_not_stated: bool
 
 
 class SimilarEventOut(BaseModel):
@@ -102,13 +105,19 @@ class PriceOut(PriceBreakdown):
 
     @classmethod
     def from_result(
-        cls, charge: Event | PriceUpdate, result: PriceResult, vendors: dict[Category, list[str]]
+        cls, charge: Event | PriceUpdate, result: PriceResult, chosen: ChosenVendors
     ) -> "PriceOut":
         """The charge is the event's saved one, or the one being tried in a preview."""
         return cls(
             **PriceBreakdown.model_validate(result).model_dump(exclude={"lines"}),
             lines=[
-                PriceLineDetail(**vars(line) | {"vendors": vendors.get(line.category, [])})
+                PriceLineDetail(
+                    **vars(line),
+                    vendors=chosen.names.get(line.category, []),
+                    # The planner's own amount does not depend on what the quote says.
+                    tax_not_stated=line.basis == Basis.SELECTED_QUOTE
+                    and line.category in chosen.tax_not_stated,
+                )
                 for line in result.lines
             ],
             complete=result.complete,

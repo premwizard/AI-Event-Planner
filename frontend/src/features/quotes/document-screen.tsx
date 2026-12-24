@@ -1,13 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/button";
 import { LoadingLines } from "@/components/loading-lines";
 import { Notice } from "@/components/notice";
 import { TextLink } from "@/components/text-link";
+import { LEAVES_PAGE } from "@/features/settings/use-leave-warning";
 import {
   isBeingRead,
+  isGone,
   useDeleteDocument,
   useDocument,
   useDocumentPages,
@@ -16,15 +18,17 @@ import {
 } from "@/features/documents/document-api";
 import { messageFor } from "@/lib/api-error";
 import { isRedirecting } from "@/lib/query";
+import { useSession } from "@/lib/session";
 import { EventLine } from "./event-line";
 import { newQuotePath, quotePath, quotesPath } from "./quote-api";
 import { LoadProblem } from "./quote-screen";
 import { RemoveButton } from "./remove-button";
 import { ReviewLayout } from "./review-layout";
+import { loadQuoteWork, workNames } from "./unsaved-work";
 
 /** Reading the same file again cannot help these. */
 const FILE_FAULTS = [
-  "empty", "unsupported_type", "too_large", "too_many_pages", "too_much_text", "too_slow",
+  "empty", "unsupported_type", "old_encoding", "too_large", "too_many_pages", "too_much_text", "too_slow",
   "too_complex", "encrypted", "damaged", "image_only", "ai_too_long", "file_missing",
 ];
 
@@ -39,14 +43,16 @@ export function DocumentScreen({ eventId, documentId }: { eventId: string; docum
     if (quoteId) router.replace(quotePath(eventId, quoteId));
   }, [router, eventId, quoteId]);
 
-  if (document?.status === "failed") {
+  // Removed elsewhere while it was read. There is nothing to wait for any more.
+  const gone = isGone(error);
+  if (document?.status === "failed" && !gone) {
     return <FailedDocument eventId={eventId} document={document} />;
   }
   return (
     <>
       <EventLine eventId={eventId} />
       <div className="pt-4">
-        {!document && error && !isRedirecting(error) ? (
+        {(gone || !document) && error && !isRedirecting(error) ? (
           <LoadProblem
             what="document"
             error={error}
@@ -78,22 +84,43 @@ function Reading({ eventId, document }: { eventId: string; document: DocumentRec
 
 function FailedDocument({ eventId, document }: { eventId: string; document: DocumentRecord }) {
   const router = useRouter();
-  const [typing, setTyping] = useState(false);
-  const { data: pages } = useDocumentPages(document.id, true);
+  const { session } = useSession();
+  // What was typed before a reload or an expired login opens again.
+  const [typing, setTyping] = useState(
+    () => session.status === "signed-in" && loadQuoteWork(session.userId, workNames.typedBeside(document.id)) !== null,
+  );
+  const screen = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  const text = useDocumentPages(document.id, true);
+  const { data: pages } = text;
   const retry = useRetryDocument(document.id);
   const remove = useDeleteDocument(document.id);
   const readable = Boolean(pages?.length);
   const canRetry = !FILE_FAULTS.includes(document.failure?.code ?? "");
 
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    const next = typing ? '[data-for="vendor_name"] input' : "[data-type-beside] button";
+    // After the question about unsaved work, which gives the focus back in its own timer.
+    const timer = setTimeout(() => screen.current?.querySelector<HTMLElement>(next)?.focus());
+    return () => clearTimeout(timer);
+  }, [typing]);
+
+  function show(form: boolean) {
+    moved.current = true;
+    setTyping(form);
+  }
+
   if (typing) {
     return (
-      <>
+      <div ref={screen}>
         <EventLine eventId={eventId} />
         <h1 className="my-4">Type in the quote</h1>
         <ReviewLayout eventId={eventId} document={document} quote={null}>
-          <Button look="plain" onClick={() => setTyping(false)}>Cancel</Button>
+          <span {...LEAVES_PAGE}><Button look="plain" onClick={() => show(false)}>Cancel</Button></span>
         </ReviewLayout>
-      </>
+      </div>
     );
   }
 
@@ -102,8 +129,9 @@ function FailedDocument({ eventId, document }: { eventId: string; document: Docu
       Try again
     </Button>
   );
+  const noText = text.isError && !pages && !isRedirecting(text.error);
   return (
-    <>
+    <div ref={screen}>
       <EventLine eventId={eventId} />
       <div className="pt-s6">
         <Notice
@@ -112,7 +140,12 @@ function FailedDocument({ eventId, document }: { eventId: string; document: Docu
           title="This quote was not read"
           actions={
             <>
-              {readable && <Button look="go" onClick={() => setTyping(true)}>Type it in beside the text</Button>}
+              {readable && (
+                <span data-type-beside><Button look="go" onClick={() => show(true)}>Type it in beside the text</Button></span>
+              )}
+              {noText && (
+                <Button busy={text.isFetching && "Loading"} onClick={() => void text.refetch()}>Load the text</Button>
+              )}
               {canRetry && again}
               <TextLink look={readable || canRetry ? "plain" : "go"} href={newQuotePath(eventId)}>
                 Choose another file
@@ -120,7 +153,7 @@ function FailedDocument({ eventId, document }: { eventId: string; document: Docu
               <RemoveButton
                 title="Remove this file?"
                 description="The uploaded file is deleted."
-                pending={remove.isPending}
+                pending={remove.isPending || remove.isSuccess}
                 error={remove.error}
                 onRemove={() => remove.mutate(undefined, { onSuccess: () => router.push(quotesPath(eventId)) })}
               />
@@ -128,9 +161,10 @@ function FailedDocument({ eventId, document }: { eventId: string; document: Docu
           }
         >
           <p>{document.failure?.message}</p>
+          {noText && <p>The text did not load. {messageFor(text.error)}</p>}
           {retry.isError && <p className="font-bold text-late">{messageFor(retry.error)}</p>}
         </Notice>
       </div>
-    </>
+    </div>
   );
 }

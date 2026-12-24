@@ -10,7 +10,7 @@ import { PageHeading } from "@/components/page-heading";
 import { TextLink } from "@/components/text-link";
 import { useEventQuery, type EventRecord } from "@/features/event-workspace/event-api";
 import { eventPath } from "@/features/events/event-queries";
-import { ApiError, hasCode, messageFor } from "@/lib/api-error";
+import { ApiError, failureText, hasCode, messageFor } from "@/lib/api-error";
 import { isRedirecting } from "@/lib/query";
 import { PAST_EVENTS_PATH, useCorrectPastEvent, useDeletePastEvent } from "./past-event-api";
 import { PastEventForm } from "./past-event-form";
@@ -101,7 +101,7 @@ function CorrectForm({ event }: { event: EventRecord }) {
         }
       >
         {remove.isError && !inUse && !isRedirecting(remove.error) && (
-          <p role="alert" className="font-bold text-late">Not deleted. {messageFor(remove.error)}</p>
+          <p role="alert" className="font-bold text-late">{failureText("Not deleted.", remove.error)}</p>
         )}
       </Dialog>
     </>

@@ -1,7 +1,9 @@
 """Runs the queued jobs. Start it next to the API: python -m app.jobs.worker
 
-Any number can run at once. Ctrl+C lets the running jobs finish first. A job whose worker
-was killed is picked up again by whichever worker runs next.
+Any number can run at once. SIGTERM and Ctrl+C let the running jobs finish first, however often
+they are sent. The wait has no limit of its own, because the steps of a job have theirs. The
+longest is the call to the AI, so a host should allow a little more than AI_TIMEOUT_SECONDS before
+it kills the worker. If it does kill one, another worker picks the job up again.
 """
 
 import asyncio
@@ -75,17 +77,39 @@ async def run_worker(settings: Settings, model: BaseChatModel | None, *, wait: b
         await engine.dispose()
 
 
+async def _start(model: BaseChatModel | None) -> None:
+    settings = get_settings()
+    await run_worker(settings, model or build_model(settings))
+
+
+def _stop_on_request(loop: asyncio.AbstractEventLoop, work: asyncio.Task) -> None:
+    """The first request cancels the work, which the queue takes as: finish the running jobs."""
+    asked = False
+
+    def stop(*_) -> None:
+        nonlocal asked
+        # A second cancel would break off the jobs that the first one is waiting for.
+        if not asked:
+            asked = True
+            loop.call_soon_threadsafe(work.cancel)
+
+    # Set for each signal, and not left to asyncio: it does not listen to Ctrl+C in a process that
+    # was started with Ctrl+C ignored, as a shell script does for a command that ends in "&".
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
+
+
 def main(model: BaseChatModel | None = None) -> None:
     """A model can be passed in by a test. Normally the settings decide."""
     configure_logging()
-    settings = get_settings()
-    # Other requests to stop are passed on as Ctrl+C, which waits for the running jobs.
-    for name in ("SIGTERM", "SIGBREAK"):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), lambda *_: signal.raise_signal(signal.SIGINT))
-    logger.info("worker_started")
-    with contextlib.suppress(KeyboardInterrupt), asyncio.Runner(loop_factory=new_event_loop) as run:
-        run.run(run_worker(settings, model or build_model(settings)))
+    with asyncio.Runner(loop_factory=new_event_loop) as runner:
+        loop = runner.get_loop()
+        work = loop.create_task(_start(model))
+        _stop_on_request(loop, work)
+        logger.info("worker_started")
+        with contextlib.suppress(asyncio.CancelledError):
+            loop.run_until_complete(work)
     logger.info("worker_stopped")
 
 

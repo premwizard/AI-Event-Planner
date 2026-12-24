@@ -153,6 +153,41 @@ describe("completing", () => {
     expect(window.location.hash).toBe("");
   });
 
+  it("also asks for a category that only a chosen quote pays for", async () => {
+    window.history.replaceState(null, "", "/#complete");
+    const lines = [lineWith({}), lineWith({ category: "music", amount: "9000.00", basis: "selected_quote" })];
+    const event = eventWith({ ...finished, needed_categories: ["venue"], cost_categories: ["venue", "music"] });
+    const api = open(event, { "GET /events/e1/price": priceWith({ lines }) });
+    await userEvent.click(await button("Confirm 1,45,000 for venue"));
+    await userEvent.click(await button(/^Confirm 1,83,072/));
+    await userEvent.click(await button("Complete event"));
+    expect(screen.getByRole("textbox", { name: "Music cost" })).toHaveFocus();
+    expect(api.sent("POST /events/e1/complete")).toEqual([]);
+    await userEvent.click(await button("Confirm 9,000 for music"));
+    await userEvent.click(await button("Complete event"));
+    await waitFor(() =>
+      expect(api.sent("POST /events/e1/complete")).toEqual([
+        { charged_amount: "183072.00", costs: { venue: "145000.00", music: "9000.00" } },
+      ]),
+    );
+  });
+
+  it("shows the field when only the API knows that a cost is needed", async () => {
+    window.history.replaceState(null, "", "/#complete");
+    const event = eventWith({ ...finished, needed_categories: ["venue"], cost_categories: undefined });
+    open(event, {
+      "POST /events/e1/complete": () => {
+        const details = [{ field: "body.costs.music", message: "Enter what this cost" }];
+        throw new ApiError(422, "validation_error", "Some values are not valid", details);
+      },
+    });
+    await userEvent.click(await button("Confirm 1,45,000 for venue"));
+    await userEvent.click(await button(/^Confirm 1,83,072/));
+    await userEvent.click(await button("Complete event"));
+    const music = await screen.findByRole("textbox", { name: "Music cost" });
+    expect(music).toHaveAccessibleDescription(/Enter what this cost/);
+  });
+
   it("keeps the numbers when the API says it is too early", async () => {
     window.history.replaceState(null, "", "/#complete");
     open(eventWith({ ...finished, needed_categories: ["venue"] }), {
@@ -190,12 +225,49 @@ describe("the page", () => {
     await userEvent.type(guests, "200");
     await userEvent.click(await button("Save"));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Mehta wedding" })).toHaveFocus());
-    expect(api.sent("PATCH /events/e1")).toEqual([
-      {
-        name: "Mehta wedding", client_name: "Anika Mehta", event_type: "wedding",
-        event_date: "2027-04-17", guest_count: 200, needed_categories: ["venue", "catering"],
+    // Only the change, so an edit made in another tab is not undone.
+    expect(api.sent("PATCH /events/e1")).toEqual([{ guest_count: 200 }]);
+  });
+
+  it("closes an edit that changed nothing without sending it", async () => {
+    const api = open();
+    await userEvent.click(await button("Edit"));
+    await userEvent.click(await button("Save"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Mehta wedding" })).toHaveFocus();
+    expect(api.sent("PATCH /events/e1")).toEqual([]);
+  });
+
+  it("sends a value that was put back after a lost reply, which may have saved the other one", async () => {
+    let lost = true;
+    const api = open(eventWith(), {
+      "PATCH /events/e1": () => {
+        if (!lost) return eventWith();
+        lost = false;
+        throw new ApiError(0, "timeout", "It may have been saved.", [], true);
       },
-    ]);
+    });
+    await userEvent.click(await button("Edit"));
+    const guests = screen.getByRole("textbox", { name: "Guests" });
+    await userEvent.clear(guests);
+    await userEvent.type(guests, "200");
+    await userEvent.click(await button("Save"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("It may have been saved.");
+    await userEvent.clear(guests);
+    await userEvent.type(guests, "180");
+    await userEvent.click(await button("Save"));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Mehta wedding" })).toHaveFocus());
+    expect(api.sent("PATCH /events/e1")).toEqual([{ guest_count: 200 }, { guest_count: 180 }]);
+  });
+
+  it("does not claim a move failed when its reply was lost, and loads the event again", async () => {
+    const api = open(eventWith(), {
+      "POST /events/e1/stage": () => {
+        throw new ApiError(0, "timeout", "It may have been saved.", [], true);
+      },
+    });
+    await userEvent.click(await button("Move to Quoted"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^It may have been saved\.$/);
+    await waitFor(() => expect(api.sent("GET /events/e1").length).toBeGreaterThan(1));
   });
 
   it("explains an event that is not there", async () => {

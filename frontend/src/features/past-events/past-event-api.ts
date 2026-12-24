@@ -3,6 +3,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { eventKeys } from "@/features/events/event-queries";
 import { apiFetch, type Schemas } from "@/lib/api";
+import { mayHaveSaved } from "@/lib/api-error";
 import type { EventRecord } from "@/features/event-workspace/event-api";
 
 export type PastEvent = Schemas["PastEventOut"];
@@ -49,6 +50,8 @@ export function useAddPastEvent() {
     mutationFn: (body: PastEventBody) =>
       apiFetch<PastEvent>("/past-events", { method: "POST", body }),
     onSuccess: refresh,
+    // The planner is asked to check the list, so it must not come from memory.
+    onError: (error) => mayHaveSaved(error) && refresh(),
   });
 }
 
@@ -86,7 +89,8 @@ export function useImportPastEvents() {
       // Copied first: a file edited after it was chosen would fail while it is being sent.
       body.append("file", new Blob([await readFile(file)], { type: "text/csv" }), file.name);
       const options = { method: "POST", body, timeoutMs: UPLOAD_TIMEOUT_MS } as const;
-      return apiFetch<ImportResult>("/past-events/import", options);
+      // The API leaves out events it already has.
+      return apiFetch<ImportResult>("/past-events/import", { ...options, repeatable: true });
     },
     onSuccess: refresh,
   });

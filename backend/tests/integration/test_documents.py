@@ -68,6 +68,24 @@ async def test_uploads_are_limited_per_hour(planner_client, event, app, monkeypa
     assert (await upload(planner_client, event.id, "Quote 3")).status_code == 202
 
 
+async def test_refused_files_count_towards_the_limit(planner_client, event, app):
+    app.state.settings = app.state.settings.model_copy(update={"uploads_per_hour": 2})
+    for _ in range(2):
+        assert (await upload(planner_client, event.id, bytes(100))).status_code == 422
+    assert (await upload(planner_client, event.id)).status_code == 429
+
+
+async def test_text_far_above_the_limit_is_refused_at_once(planner_client, event, session):
+    r = await upload(planner_client, event.id, b"a quote " * 200_000)
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "too_much_text")
+    assert await jobs(session) == []
+
+
+async def test_a_file_in_an_older_encoding_says_to_paste_it(planner_client, event):
+    r = await upload(planner_client, event.id, "Café £450".encode("cp1252"))
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "old_encoding")
+
+
 async def test_a_closed_event_takes_no_documents(planner_client, event):
     r = await planner_client.post(f"/events/{event.id}/complete", json=completion_data())
     assert r.status_code == 200

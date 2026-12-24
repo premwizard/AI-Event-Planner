@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { eventKeys, eventPath } from "@/features/events/event-queries";
 import { apiFetch, type Schemas } from "@/lib/api";
+import { ApiError, mayHaveSaved } from "@/lib/api-error";
 import type { Category } from "@/lib/event-names";
 
 export type VendorQuote = Schemas["VendorQuoteOut"];
@@ -16,8 +17,9 @@ export type Problem = Schemas["ProblemOut"];
 export const quoteKeys = {
   ofEvent: (eventId: string) => [...eventKeys.one(eventId), "vendor-quotes"] as const,
   one: (quoteId: string) => [...eventKeys.all, "vendor-quote", quoteId] as const,
+  comparisons: (eventId: string) => [...eventKeys.one(eventId), "comparison"] as const,
   comparison: (eventId: string, category: Category) =>
-    [...eventKeys.one(eventId), "comparison", category] as const,
+    [...quoteKeys.comparisons(eventId), category] as const,
 };
 
 export const quotesPath = (eventId: string, category?: Category) =>
@@ -28,8 +30,8 @@ export const quotePath = (eventId: string, quoteId: string) =>
   `${eventPath(eventId)}/quotes/${quoteId}`;
 
 // Ids come from the address bar, so they are encoded and cannot reach another part of the API.
-const quoteUrl = (quoteId: string) => `/vendor-quotes/${encodeURIComponent(quoteId)}`;
-const eventUrl = (eventId: string) => `/events/${encodeURIComponent(eventId)}`;
+export const quoteUrl = (quoteId: string) => `/vendor-quotes/${encodeURIComponent(quoteId)}`;
+export const eventUrl = (eventId: string) => `/events/${encodeURIComponent(eventId)}`;
 
 export function useQuote(quoteId: string) {
   return useQuery({
@@ -67,34 +69,29 @@ function useQuoteChanged() {
   };
 }
 
-interface SaveQuote {
-  eventId: string;
-  /** Null for a new one. */
-  quoteId: string | null;
-  documentId: string | null;
-}
-
-export function useSaveQuote({ eventId, quoteId, documentId }: SaveQuote) {
-  const changed = useQuoteChanged();
-  return useMutation({
-    mutationFn: (body: QuoteBody) =>
-      quoteId
-        ? apiFetch<VendorQuote>(quoteUrl(quoteId), { method: "PUT", body })
-        : apiFetch<VendorQuote>(`${eventUrl(eventId)}/vendor-quotes`, {
-            method: "POST",
-            body: { ...body, document_id: documentId },
-          }),
-    onSuccess: (quote) => void changed(quote),
-  });
-}
-
 export function useSelectQuote() {
+  const client = useQueryClient();
   const changed = useQuoteChanged();
   return useMutation({
     mutationFn: ({ id, selected }: { id: string; selected: boolean }) =>
       apiFetch<VendorQuote>(`${quoteUrl(id)}/selected`, { method: "PUT", body: { selected } }),
     // Waited for, so the choice stays pending until the new price is here.
-    onSuccess: changed,
+    onSuccess: (quote) => {
+      // At once, so that the tick also stays when the comparison does not load again.
+      client.setQueriesData<Comparison>(
+        { queryKey: quoteKeys.comparisons(quote.event_id) },
+        (old) => old && {
+          ...old,
+          quotes: old.quotes.map((one) => (one.id === quote.id ? { ...one, selected: quote.selected } : one)),
+        },
+      );
+      return changed(quote);
+    },
+    onError: (error) => {
+      // Saved without a reply, or refused for something this page does not show yet.
+      const outdated = error instanceof ApiError && [404, 409].includes(error.status);
+      if (outdated || mayHaveSaved(error)) return changed();
+    },
   });
 }
 

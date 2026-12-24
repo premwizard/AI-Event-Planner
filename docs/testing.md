@@ -5,6 +5,8 @@ in its [README](../frontend/README.md#checks).
 
 ## Tests
 
+The tests need Postgres 15 or later (see [Postgres version](setup.md#postgres-version)).
+
 ```sh
 uv run pytest
 ```
@@ -18,7 +20,28 @@ uv run pytest
 - `tests/ai/` tests how the model's answers and failures are handled, again without a real model.
 
 The test database name must end in `_test`. Most tests run in a transaction that is rolled back.
-The concurrency tests really commit, then delete what they made. No network is needed.
+The concurrency and worker tests really commit, then delete what they made. Each run gets its own
+temporary folder for files. No network is needed. A full run takes about a minute and a half.
+
+**One database per run.** Two runs on one database at the same time disturb each other, for example
+by taking each other's jobs. Give a second run its own:
+
+```sh
+createdb event_planner_b_test
+TEST_DATABASE_URL=postgresql+psycopg:///event_planner_b_test uv run pytest
+```
+
+(With a server on another port, use `createdb -p 5433` and `localhost:5433` in the address.)
+
+**After a killed run.** A run that is stopped halfway can leave rows behind. Then two tests in
+`tests/integration/test_auth.py` fail, `test_expired_logins_are_cleared_at_the_next_sign_in` and
+`test_a_sign_in_under_way_does_not_survive_a_new_password`. Drop the test database and create it
+again; the next run migrates it:
+
+```sh
+dropdb event_planner_test
+createdb event_planner_test
+```
 
 Also run:
 
@@ -34,9 +57,10 @@ uv run python scripts/check_file_length.py
 uv run python -m evals.quotes.run
 ```
 
-It reads the six invented quotes in `evals/quotes/samples.py` with the model and key in `.env` and
+It reads the eight invented quotes in `evals/quotes/samples.py` with the model and key in `.env` and
 prints every difference from the known answers. They cover a plain table, prose, a package over two
-categories, optional extras, missing amounts, and a document that tries to give the AI orders. Run it
+categories, optional extras, missing amounts, a document that tries to give the AI orders, European
+numbers and another currency. Run it
 after changing the model or the instructions in `app/ai/prompts.py`. It takes about a minute and uses
 some of the free requests, so it is not part of the tests.
 
@@ -75,7 +99,9 @@ and no failed requests. Document uploads are not part of this test.
 
 ### Settings
 
-These are read from the shell, not from `.env`.
+These are read from the shell, not from `.env`. The default address is the server on port 5432, so
+with Postgres on another port set `LOAD_DATABASE_URL`, for example
+`postgresql+psycopg://localhost:5433/event_planner_load`.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -89,7 +115,7 @@ without running the test.
 
 ## Results
 
-Measured on 24 December 2026: 1,466 requests, none failed, 25 requests per second.
+Measured on 24 December 2026, before the latest round of fixes: 1,466 requests, none failed, 25 requests per second.
 
 | Endpoint | Requests | Failed | p50 ms | p95 ms | Max ms | p95 limit ms |
 |---|---|---|---|---|---|---|

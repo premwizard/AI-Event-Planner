@@ -6,8 +6,8 @@ import pytest
 
 from app.models.document import Document
 from app.services.document_text import PageText
+from app.services.quote_checks import check_quote
 from app.services.quote_drafts import draft_quote
-from app.services.quote_words import find_words, read_amount, says_amount, says_date
 from tests.ai.fake_model import QUOTE_TEXT, found, item, reading
 
 
@@ -75,7 +75,137 @@ def test_a_service_of_another_category_becomes_other():
 def test_tax_included_needs_words_that_exist():
     claim = {"included": "yes", "words": "All prices include GST", "page": 1}
     assert draft(tax=claim).tax_included == "unknown"
-    assert draft(QUOTE_TEXT + "All prices include GST", tax=claim).tax_included == "yes"
+    quote = draft(QUOTE_TEXT + "All prices include GST", tax=claim)
+    assert (quote.tax_included, quote.sources["tax_included"]["verified"]) == ("yes", True)
+
+
+@pytest.mark.parametrize("words", ["Prices exclude GST.", "GST 18% applicable", "Total 1000.00"])
+def test_tax_included_is_kept_but_marked_when_the_words_do_not_say_it(words):
+    claim = {"included": "yes", "words": words, "page": 1}
+    quote = draft(QUOTE_TEXT + words, tax=claim)
+    assert (quote.tax_included, quote.sources["tax_included"]["verified"]) == ("yes", False)
+    problems = [p for p in check_quote(quote, date(2026, 12, 1), "INR")]
+    assert [(p.code, p.field) for p in problems] == [("tax_not_stated", "tax_included")]
+
+
+def test_a_european_quote_is_never_a_hundred_times_too_large():
+    text = "Saal 850,50\nTotal 850,50"
+    copied = {
+        "items": [item("Saal", "850,50", "Saal 850,50")],
+        "total": found("850,50", "Total 850,50"),
+    }
+    quote = draft(text, **copied)
+    assert (quote.items[0].amount, quote.total) == (None, None)
+    rewritten = {"items": [item("Saal", "850.50", "Saal 850,50")]}
+    line = draft(text, **rewritten).items[0]
+    assert (line.amount, line.source["verified"]) == (Decimal("850.50"), True)
+
+
+def test_a_line_is_checked_against_its_own_words():
+    quote = draft(items=[item("Dessert table", "450.00", "Dessert table 180 at 3.00 540.00")])
+    assert (quote.items[0].amount, quote.items[0].source["verified"]) == (Decimal("450.00"), False)
+
+
+def test_a_cut_total_is_marked():
+    cut = {"items": [item("Hall", "4800.00", "4,800.00")], "total": found("4800.00", "4,800.00")}
+    quote = draft("Hall 14,800.00", **cut)
+    assert (quote.items[0].source["verified"], quote.sources["total"]["verified"]) == (False, False)
+
+
+def test_a_percentage_is_not_a_deposit_amount():
+    words = "A deposit of 50% holds the date."
+    quote = draft(deposit=found("50", words))
+    assert (quote.deposit, quote.sources["deposit"]["verified"]) == (Decimal("50"), False)
+    other = draft(deposit=found("5%", words))
+    assert other.sources["deposit"]["verified"] is False
+
+
+PRICES = "Hall 5,000.00\nTotal 5,000.00\n"
+QUESTION, NOTHING = "question", "nothing"
+
+
+@pytest.mark.parametrize(
+    "text,claim,expected",
+    [
+        # The document names one currency. What the model says does not matter.
+        ("Total Rs 5,000", None, "INR"),
+        ("Total Rs 5,000", ("INR", "Total Rs 5,000"), "INR"),
+        ("Total Rs 5,000", ("USD", "Total Rs 5,000"), "INR"),
+        ("Prices in USD", None, "USD"),
+        ("Prices in USD", ("INR", "Prices in USD"), "USD"),
+        ("Amount (EUR)", None, "EUR"),
+        ("Total \u20ac 5.000,00", ("Euro", "Total \u20ac 5.000,00"), "EUR"),
+        ("Total USD 500 ($)", None, "USD"),
+        # It names an unclear one, or several.
+        ("Prices in $", None, QUESTION),
+        ("Prices in $", ("INR", "Prices in $"), QUESTION),
+        ("Prices in $", ("USD", "Prices in $"), QUESTION),
+        ("Total Sri Lankan Rs 5,000", ("INR", "Total Sri Lankan Rs 5,000"), QUESTION),
+        ("PKR Rs. 500", ("INR", "PKR Rs. 500"), QUESTION),
+        ("Dhs 5,000", None, QUESTION),
+        ("Total \u0e3f 5,000", None, QUESTION),
+        ("Total Rs 5,000\nAbout USD 60", None, QUESTION),
+        # Several, and the model points at the words that settle it.
+        ("Total Rs 5,000\nAbout USD 60", ("INR", "Total Rs 5,000"), "INR"),
+        # No mark at all.
+        ("", None, NOTHING),
+        ("Australian wines, British staff, ALL PRICES, TOP TABLE", None, NOTHING),
+        ("Pay to our bank: USD account, SWIFT ABCD", None, NOTHING),
+        ("Total Rs 5,000\nPay to our bank: USD account", None, "INR"),
+        ("Pay USD 5,000 to our bank account", None, "USD"),
+        # A name that only the model knows.
+        ("500 taler", ("taler", "500 taler"), QUESTION),
+    ],
+)
+def test_the_document_decides_about_its_currency(text, claim, expected):
+    claim = claim and found(*claim)
+    quote = draft(PRICES + text, currency=claim)
+    source = quote.sources.get("currency")
+    if expected == NOTHING:
+        assert (quote.currency, source) == (None, None)
+    elif expected == QUESTION:
+        assert (quote.currency, source["verified"]) == (None, False)
+        assert source["words"] in PRICES + text
+    else:
+        assert (quote.currency, source["verified"]) == (expected, True)
+
+
+def test_a_guess_without_any_mark_stays_unverified():
+    quote = draft(PRICES, currency=found("INR", "Total 5,000.00"))
+    assert (quote.currency, quote.sources["currency"]["verified"]) == ("INR", False)
+
+
+def test_the_question_shows_the_words_that_do_not_fit():
+    quote = draft("Total Rs 5,000\nHall Rs 5,000\nabout $ 60", currency=None)
+    assert quote.sources["currency"]["words"] == "about $ 60"
+
+
+@pytest.mark.parametrize(
+    "text,workspace,problems",
+    [
+        ("Prices in $", "USD", []),
+        ("Prices in $", "SGD", []),
+        ("Prices in $", "INR", ["other_currency"]),
+        ("Prices in $\nor Rs 5,000", "USD", ["other_currency"]),
+        ("Rs 5,000\nor $ 60", "USD", ["other_currency"]),
+    ],
+)
+def test_a_dollar_workspace_takes_a_bare_dollar_as_its_own(text, workspace, problems):
+    quote = draft(text, currency=None)
+    checked = check_quote(quote, date(2026, 12, 1), workspace)
+    assert [p.code for p in checked if p.field == "currency"] == problems
+
+
+def test_an_offer_with_another_year_is_marked():
+    words = "This offer stands until 28 December 2026."
+    assert draft(expires_on=found("2027-12-28", words)).sources["expires_on"]["verified"] is False
+
+
+def test_words_that_cannot_be_stored_are_cleaned():
+    quote = draft(
+        total=found("9.00", "Total\x00 9.00"), items=[item("Hall", "9.00", "Hall\x00 9.00")]
+    )
+    assert "\x00" not in quote.sources["total"]["words"] + quote.items[0].source["words"]
 
 
 def test_a_stated_tax_is_on_top_unless_the_lines_already_make_the_total():
@@ -83,48 +213,3 @@ def test_a_stated_tax_is_on_top_unless_the_lines_already_make_the_total():
     assert draft(QUOTE_TEXT + "GST 100.00", tax_amount=tax).tax_included == "yes"
     more = {"tax_amount": tax, "total": found("6280.00", "Total 6,280.00")}
     assert draft(QUOTE_TEXT + "GST 100.00", **more).tax_included == "no"
-
-
-@pytest.mark.parametrize(
-    "words,amount,found",
-    [
-        ("Total 1,20,000.00", "120000", True),
-        ("Total 4.680,50 EUR", "4680.50", True),
-        ("Total 4 680", "4680", True),
-        ("180 at 26.00 4,680.00", "4680", True),
-        ("180 at 26.00 4,680.00", "26", True),
-        ("Total 46800", "4680", False),
-        ("Discount -500", "-500", True),
-    ],
-)
-def test_amounts_are_found_however_they_are_written(words, amount, found):
-    assert says_amount(words, Decimal(amount)) is found
-
-
-@pytest.mark.parametrize(
-    "text,amount",
-    [("4,680.00", "4680.00"), ("1,20,000", "120000"), ("12.345", None), ("", None), (None, None)],
-)
-def test_amounts_are_read_strictly(text, amount):
-    assert read_amount(text) == (amount and Decimal(amount))
-
-
-@pytest.mark.parametrize(
-    "words,sure",
-    [
-        ("until 5 April 2027", True),
-        ("until 05/04/2027", False),
-        ("until 25/04/2027", False),
-        ("until 05/05/2027", True),
-        ("until 15 April", False),
-    ],
-)
-def test_a_date_with_two_meanings_is_not_sure(words, sure):
-    assert says_date(words, date(2027, 5 if "05/05" in words else 4, 5)) is sure
-
-
-def test_words_are_looked_for_on_other_pages_too():
-    pages = [PageText(1, "Total 5"), PageText(2, "Total   5\nTotal 6")]
-    assert find_words("total 5", 2, pages) == (2, "Total   5")
-    assert find_words("Total 6", 1, pages) == (2, "Total 6")
-    assert find_words("  ", 1, pages) is None

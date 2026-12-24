@@ -69,8 +69,7 @@ export function checkCompletion(draft: CompletionDraft, needed: Category[]): Che
   }
 
   for (const category of CATEGORIES) {
-    const cost = draft[category];
-    if (!cost || (!needed.includes(category) && !cost.text.trim())) continue;
+    if (!needed.includes(category) && !draft[category]?.text.trim()) continue;
     costs[category] = read(category, "Enter what this cost") ?? "";
   }
   const charged = read("charged", "Enter what the client paid");

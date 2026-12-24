@@ -584,6 +584,67 @@ export interface components {
          */
         ChargeKind: "markup" | "flat_fee" | "percent_fee";
         /**
+         * ChosenQuoteOut
+         * @description The reply to choosing, with the comparison's warnings for all categories of the quote.
+         */
+        ChosenQuoteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Vendor Name */
+            vendor_name: string;
+            status: components["schemas"]["QuoteStatus"];
+            /** Selected */
+            selected: boolean;
+            /** Total */
+            total: string | null;
+            /** Expires On */
+            expires_on: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Categories */
+            categories: components["schemas"]["Category"][];
+            tax_included: components["schemas"]["TaxIncluded"];
+            /** Tax Amount */
+            tax_amount: string | null;
+            /** Deposit */
+            deposit: string | null;
+            /** Currency */
+            currency: string;
+            /** Version */
+            version: number;
+            /** Terms */
+            terms: string;
+            /** Notes */
+            notes: string;
+            /** Items */
+            items: components["schemas"]["VendorQuoteItemOut"][];
+            /** Sources */
+            sources: {
+                [key: string]: components["schemas"]["SourceOut"];
+            };
+            /** Problems */
+            problems: components["schemas"]["ProblemOut"][];
+            /** Difference */
+            difference: string | null;
+            /** Paid Twice */
+            paid_twice: components["schemas"]["Service"][];
+            /** May Overlap */
+            may_overlap: components["schemas"]["Service"][];
+        };
+        /**
          * ClientQuoteOut
          * @description For the planner only: the snapshot includes vendor costs.
          */
@@ -678,6 +739,8 @@ export interface components {
             vendor_name: string;
             /** Selected */
             selected: boolean;
+            /** Currency */
+            currency: string | null;
             /** Total */
             total: string;
             /** Category Amount */
@@ -739,6 +802,8 @@ export interface components {
             failure: components["schemas"]["DocumentFailure"] | null;
             /** Page Count */
             page_count: number | null;
+            /** Unread Pages */
+            unread_pages: number[];
             /**
              * Created At
              * Format: date-time
@@ -784,6 +849,48 @@ export interface components {
             event_date: string;
             /** Needed Categories */
             needed_categories: components["schemas"]["Category"][];
+        };
+        /**
+         * EventDetail
+         * @description One event by itself. A list leaves this out, as it takes a query per event.
+         */
+        EventDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Client Name */
+            client_name: string;
+            event_type: components["schemas"]["EventType"];
+            /** Guest Count */
+            guest_count: number;
+            /**
+             * Event Date
+             * Format: date
+             */
+            event_date: string;
+            stage: components["schemas"]["Stage"];
+            /** Needed Categories */
+            needed_categories: components["schemas"]["Category"][];
+            charge_kind: components["schemas"]["ChargeKind"];
+            /** Charge Value */
+            charge_value: string;
+            /** Charged Amount */
+            charged_amount: string | null;
+            /** Costs */
+            costs: {
+                [key: string]: string;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Cost Categories */
+            cost_categories: components["schemas"]["Category"][];
         };
         /** EventOut */
         EventOut: {
@@ -1097,6 +1204,8 @@ export interface components {
             past_amount: string | null;
             /** Vendors */
             vendors: string[];
+            /** Tax Not Stated */
+            tax_not_stated: boolean;
         };
         /** PriceLineOut */
         PriceLineOut: {
@@ -1191,6 +1300,8 @@ export interface components {
             quotes: components["schemas"]["ComparedQuote"][];
             /** Paid Twice */
             paid_twice: components["schemas"]["Service"][];
+            /** May Overlap */
+            may_overlap: components["schemas"]["Service"][];
             /** Drafts */
             drafts: number;
         };
@@ -1315,7 +1426,7 @@ export interface components {
          * @description The moved event, and what was left undone in the stage it came from.
          */
         StageResult: {
-            event: components["schemas"]["EventOut"];
+            event: components["schemas"]["EventDetail"];
             /** Unfinished Tasks */
             unfinished_tasks: number;
         };
@@ -1411,6 +1522,8 @@ export interface components {
              * @default
              */
             notes?: string;
+            /** Currency */
+            currency?: string | null;
             /**
              * Items
              * @default []
@@ -1421,13 +1534,12 @@ export interface components {
              * @default false
              */
             confirm?: boolean;
+            /** Request Id */
+            request_id?: string | null;
             /** Document Id */
             document_id?: string | null;
         };
-        /**
-         * VendorQuoteIn
-         * @description Everything the planner can change. An unfinished quote may be saved as a draft.
-         */
+        /** VendorQuoteIn */
         VendorQuoteIn: {
             /**
              * Vendor Name
@@ -1454,6 +1566,8 @@ export interface components {
              * @default
              */
             notes?: string;
+            /** Currency */
+            currency?: string | null;
             /**
              * Items
              * @default []
@@ -1464,6 +1578,8 @@ export interface components {
              * @default false
              */
             confirm?: boolean;
+            /** Version */
+            version?: number | null;
         };
         /** VendorQuoteItemIn */
         VendorQuoteItemIn: {
@@ -1527,7 +1643,9 @@ export interface components {
             /** Deposit */
             deposit: string | null;
             /** Currency */
-            currency: string | null;
+            currency: string;
+            /** Version */
+            version: number;
             /** Terms */
             terms: string;
             /** Notes */
@@ -1940,7 +2058,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventOut"];
+                    "application/json": components["schemas"]["EventDetail"];
                 };
             };
             /** @description Validation Error */
@@ -1971,7 +2089,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventOut"];
+                    "application/json": components["schemas"]["EventDetail"];
                 };
             };
             /** @description Validation Error */
@@ -2006,7 +2124,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventOut"];
+                    "application/json": components["schemas"]["EventDetail"];
                 };
             };
             /** @description Validation Error */
@@ -2076,7 +2194,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventOut"];
+                    "application/json": components["schemas"]["EventDetail"];
                 };
             };
             /** @description Validation Error */
@@ -3055,7 +3173,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VendorQuoteOut"];
+                    "application/json": components["schemas"]["ChosenQuoteOut"];
                 };
             };
             /** @description Validation Error */

@@ -41,6 +41,7 @@ describe("SetupForm", () => {
     expect(apiFetch).toHaveBeenCalledWith("/workspaces", {
       method: "POST",
       body: { business_name: "Juniper", currency: "INR" },
+      repeatable: true,
     });
   });
 

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/button";
+import { CheckedForm } from "@/components/checked-form";
 import { SelectField } from "@/components/select-field";
 import { TextField } from "@/components/text-field";
 import { fieldMessage, messageFor } from "@/lib/api-error";
@@ -10,6 +11,7 @@ import { isRedirecting } from "@/lib/query";
 import { useToday } from "@/lib/use-today";
 import { CategoryPicker } from "./category-picker";
 import {
+  changesFrom,
   checkDraft,
   draftFrom,
   EVENT_FIELDS,
@@ -27,8 +29,11 @@ const TYPE_OPTIONS = Object.entries(EVENT_TYPE_NAMES).map(([value, label]) => ({
 interface EventFormProps {
   /** What the form starts with. Later changes to it do not replace what was typed. */
   initial?: Partial<EventDetails>;
-  /** Called only with details that pass the form's own checks. */
-  onSubmit: (details: EventDetails) => void;
+  /**
+   * Called only with details that pass the form's own checks. `changes` holds the ones that
+   * differ from what the form started with.
+   */
+  onSubmit: (details: EventDetails, changes: Partial<EventDetails>) => void;
   /** The error of the last save. Messages about a field appear on that field. */
   error?: unknown;
   /** Such as "Add event". */
@@ -52,16 +57,18 @@ export function EventForm({
   onDraftChange,
 }: EventFormProps) {
   const today = useToday();
-  const form = useRef<HTMLFormElement>(null);
-  const [draft, setDraft] = useState(() => draftFrom(initial));
-  const [checked, setChecked] = useState(false);
+  // Kept, because `initial` follows changes from other tabs while the planner types.
+  const [start] = useState(initial ?? {});
+  const [draft, setDraft] = useState(() => draftFrom(start));
+  // How often a submit was stopped by the form's own checks.
+  const [attempt, setAttempt] = useState(0);
   // A refusal stops applying to a field as soon as that field is changed.
   const [changed, setChanged] = useState<ReadonlySet<EventField>>(new Set());
 
   const { problems } = checkDraft(draft);
   function problemWith(field: EventField): string | undefined {
     const refused = changed.has(field) ? undefined : fieldMessage(error, field);
-    return (checked ? problems[field] : undefined) ?? refused;
+    return (attempt > 0 ? problems[field] : undefined) ?? refused;
   }
 
   function change(values: Partial<EventDraft>) {
@@ -71,21 +78,11 @@ export function EventForm({
     onDraftChange?.(next);
   }
 
-  function focusField(field: EventField | undefined) {
-    if (field) form.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
-  }
-
-  useEffect(() => {
-    focusField(EVENT_FIELDS.find((field) => fieldMessage(error, field)));
-  }, [error]);
-
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    setChecked(true);
-    const result = checkDraft(draft);
-    if (!result.details) return focusField(EVENT_FIELDS.find((field) => result.problems[field]));
+  function handleSubmit() {
+    const { details } = checkDraft(draft);
+    if (!details) return setAttempt(attempt + 1);
     setChanged(new Set());
-    onSubmit(result.details);
+    onSubmit(details, changesFrom(start, details));
   }
 
   // Compared as text, which works because both are year first.
@@ -94,7 +91,7 @@ export function EventForm({
   const showFormError = Boolean(error) && !busy && !onAField && !isRedirecting(error);
 
   return (
-    <form ref={form} noValidate onSubmit={handleSubmit} className="space-y-4">
+    <CheckedForm attempt={attempt} serverError={error} onSubmit={handleSubmit}>
       <TextField
         label="Event name"
         name="name"
@@ -156,6 +153,6 @@ export function EventForm({
         <Button type="submit" look="go" busy={busy}>{submitLabel}</Button>
         {otherAction}
       </div>
-    </form>
+    </CheckedForm>
   );
 }

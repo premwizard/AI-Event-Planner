@@ -22,12 +22,15 @@ All of this is in the API and the web app:
   document each amount came from, and nothing counts before you have checked it
 - Quotes for the same service side by side, with what is missing, what is paid twice and what
   similar past events cost. The vendors you choose go into the event's price
+- A note of any PDF page that is a picture and was not read, and no mixing of currencies
 
 Not built yet: contract search and the assistant.
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/) and a running Postgres server.
+You need [uv](https://docs.astral.sh/uv/) and a running Postgres server, version 15 or later
+(18 recommended). On a Mac that still runs 14, see
+[Postgres version](docs/setup.md#postgres-version) first.
 
 ```sh
 cd backend
@@ -48,7 +51,8 @@ uv run python -m app.jobs.worker
 The API listens on port 8000. `/health` reports that the process is up, `/ready` that it can
 reach the database, and `/docs` shows the interactive API reference.
 
-To see the app with sample data and no accounts, run `npm ci` and then `npm run demo` in `frontend/`.
+To see the app with sample data and ready-made accounts, run `npm ci` and then `npm run demo` in
+`frontend/` (see its [README](frontend/README.md#demo)).
 
 The values in `.env.example` are enough to start the API and run the tests. No outside account or
 key is needed. With a free Gemini key the worker also fills in vendor quotes; see
@@ -62,13 +66,14 @@ Run these in `backend/`.
 |---|---|
 | `uv run uvicorn app.main:create_app --factory --reload` | Start the API |
 | `uv run python -m app.jobs.worker` | Start the worker that reads documents |
+| `uv run python -m scripts.set_password EMAIL` | Give an account a new password |
 | `uv run alembic upgrade head` | Apply database migrations |
 | `uv run pytest` | Run the tests |
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
 | `uv run python scripts/check_file_length.py` | Fail on source files over 300 lines |
 | `uv run python tests/load/run.py` | Measure response times with 50 users |
-| `uv run python -m evals.quotes.run` | Check the AI's reading of six sample quotes; needs a key |
+| `uv run python -m evals.quotes.run` | Check the AI's reading of eight sample quotes; needs a key |
 
 ## Structure
 
@@ -98,7 +103,7 @@ event-planner/
 
 ## Documentation
 
-- [Setup](docs/setup.md): tools, settings, accounts, running
+- [Setup](docs/setup.md): tools, settings, running, and what to do before going online
 - [Architecture](docs/architecture.md): how a request flows, the data model, the pricing rules
 - [API](docs/api.md): every endpoint with examples
 - [Testing](docs/testing.md): tests, the load test and its results

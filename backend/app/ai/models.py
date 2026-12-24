@@ -46,8 +46,9 @@ def explain_failure(error: Exception) -> AIError:
     # Its message can quote the document or the key, so only the kind is logged.
     logger.warning("ai_failed", extra={"error": type(error).__name__})
     refused = (ModelAuthenticationError, ModelPermissionDeniedError, ModelNotFoundError)
-    # Google answers a wrong key with "bad request" instead of "not signed in".
-    if isinstance(error, refused) or "API key not valid" in str(error):
+    # Google answers a wrong or expired key with "bad request" instead of "not signed in".
+    refusals = ("API key not valid", "API_KEY_INVALID")
+    if isinstance(error, refused) or any(words in str(error) for words in refusals):
         return AIError(AI_REFUSED)
     if isinstance(error, ModelError):
         return AIError(AI_BUSY if error.is_retryable else AI_UNREADABLE)

@@ -17,6 +17,7 @@ def quote(*lines, **changes) -> VendorQuote:
         "total": Decimal("150"),
         "tax_included": "yes",
         "tax_amount": None,
+        "deposit": None,
         "expires_on": None,
         "currency": None,
         "sources": {},
@@ -48,12 +49,23 @@ def test_a_complete_quote_has_no_problems():
         (quote(tax_included="unknown"), ("tax_not_stated", "tax_included", False)),
         (quote(tax_included="no"), ("tax_amount_missing", "tax_amount", False)),
         (quote(expires_on=date(2026, 12, 23)), ("expired", "expires_on", False)),
+        (quote(deposit=Decimal("151")), ("deposit_above_total", "deposit", False)),
         (quote(currency="EUR"), ("other_currency", "currency", False)),
         (quote(sources={"total": {"verified": False}}), ("unverified", "total", False)),
     ],
 )
 def test_each_problem_is_named(checked, problem):
     assert codes(checked) == [problem]
+
+
+def test_a_deposit_of_the_whole_amount_is_fine():
+    assert codes(quote(deposit=Decimal("150"))) == []
+
+
+def test_tax_included_without_clear_words_is_one_problem_until_it_is_checked():
+    unsure = {"sources": {"tax_included": {"verified": False}}}
+    assert codes(quote(**unsure)) == [("tax_not_stated", "tax_included", False)]
+    assert codes(quote(status="confirmed", **unsure)) == []
 
 
 def test_no_lines_at_all():
@@ -74,6 +86,12 @@ def test_the_difference_counts_only_tax_on_top():
     tax = {"tax_amount": Decimal("10"), "total": Decimal("160")}
     assert difference(quote(tax_included="no", **tax)) == 0
     assert difference(quote(tax_included="yes", **tax)) == -10
+
+
+def test_a_tax_amount_counts_when_the_quote_does_not_say_whether_it_is_included():
+    checked = quote(tax_included="unknown", tax_amount=Decimal("10"), total=Decimal("160"))
+    assert difference(checked) == 0
+    assert category_totals(checked) == {"catering": Decimal("160")}
 
 
 def test_added_tax_is_divided_to_the_exact_cent():

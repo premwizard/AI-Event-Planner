@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { checkDraft, draftFrom, type EventDetails } from "@/features/events/event-details";
 import { EventForm } from "@/features/events/event-form";
 import { ApiError } from "@/lib/api-error";
+import { heardOnFocus } from "../helpers/heard";
 
 const details: EventDetails = {
   name: "Mehta wedding",
@@ -61,7 +62,7 @@ describe("EventForm", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Catering" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Venue" }));
     await save();
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(details);
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(details, details);
   });
 
   it("starts from an existing event", async () => {
@@ -69,7 +70,46 @@ describe("EventForm", () => {
     render(<EventForm initial={details} submitLabel="Save" onSubmit={onSubmit} />);
     await userEvent.click(screen.getByRole("checkbox", { name: "Venue" }));
     await save();
-    expect(onSubmit).toHaveBeenCalledWith({ ...details, needed_categories: ["catering"] });
+    expect(onSubmit).toHaveBeenCalledWith(
+      { ...details, needed_categories: ["catering"] },
+      { needed_categories: ["catering"] },
+    );
+  });
+
+  it("names what the planner changed, not what changed elsewhere meanwhile", async () => {
+    const onSubmit = vi.fn();
+    const props = { submitLabel: "Save", onSubmit };
+    const { rerender } = render(<EventForm {...props} initial={details} />);
+    await userEvent.type(box("Guests"), "0");
+    // Ticked in another order than the form's own, which is not a change.
+    await userEvent.click(screen.getByRole("checkbox", { name: "Venue" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Venue" }));
+    rerender(<EventForm {...props} initial={{ ...details, name: "Renamed in another tab" }} />);
+    await save();
+    expect(onSubmit.mock.calls[0]?.[1]).toEqual({ guest_count: 1800 });
+  });
+
+  it("goes to a field only once its error can be read out", async () => {
+    const props = { submitLabel: "Save", onSubmit: vi.fn() };
+    const { rerender } = render(<EventForm {...props} initial={{ ...details, name: "" }} />);
+    const heard = heardOnFocus(box("Event name"));
+    await save();
+    expect(heard()).toBe("Enter a name for the event");
+
+    await userEvent.type(box("Event name"), "Mehta");
+    const heardGuests = heardOnFocus(box("Guests"));
+    const refusal = [{ field: "body.guest_count", message: "Too many guests" }];
+    rerender(<EventForm {...props} error={new ApiError(422, "validation_error", "No", refusal)} />);
+    expect(heardGuests()).toBe("Too many guests");
+  });
+
+  it("speaks when focus is already on the list that has the error", async () => {
+    render(<EventForm initial={{ ...details, needed_categories: [] }} submitLabel="Save" onSubmit={vi.fn()} />);
+    await save();
+    expect(screen.getByRole("checkbox", { name: "Venue" })).toHaveFocus();
+    // Enter in a checkbox sends the form.
+    await userEvent.keyboard("{Enter}");
+    expect(document.querySelector('[aria-live="assertive"]')).toHaveTextContent("Choose at least one");
   });
 
   it("puts the API's messages on their fields until those are changed", async () => {
@@ -103,6 +143,6 @@ describe("EventForm", () => {
     render(<EventForm initial={past} submitLabel="Save" onSubmit={onSubmit} />);
     expect(screen.getByLabelText("Date")).toHaveAccessibleDescription("This day has passed.");
     await save();
-    expect(onSubmit).toHaveBeenCalledWith(past);
+    expect(onSubmit).toHaveBeenCalledWith(past, {});
   });
 });

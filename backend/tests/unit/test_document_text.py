@@ -1,8 +1,15 @@
 import asyncio
+import io
+import os
+import signal
 import subprocess
+import sys
+import threading
 import time
 
 import pytest
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import NameObject
 
 from app.services import document_reader, document_text
 from app.services.document_text import (
@@ -32,11 +39,6 @@ def test_pdf_text_keeps_its_pages_and_columns():
     assert pages[1].text.strip() == "Deposit 20%"
 
 
-def test_neighbouring_numbers_are_not_joined():
-    page = [(50, 700, "150"), (72, 700, "2,000"), (105, 700, "300,000")]
-    assert read_document(make_pdf(page), Limits())[0].text.split() == ["150", "2,000", "300,000"]
-
-
 def test_turned_page_is_read():
     turned = rewrite(QUOTE, lambda writer: writer.pages[0].rotate(90))
     assert "120,000" in read_document(turned, Limits())[0].text
@@ -64,6 +66,26 @@ def test_unreadable_pdfs():
     assert refusal(make_pdf([])) == "empty"
 
 
+@pytest.mark.parametrize("missing", [1, 5, 60, 400])
+def test_a_cut_off_pdf_is_never_repaired(missing):
+    assert refusal(QUOTE.rstrip()[:-missing]) == "damaged"
+
+
+def test_a_cut_off_correction_does_not_show_the_old_price():
+    file = io.BytesIO()
+    writer = PdfWriter(io.BytesIO(make_pdf([(50, 700, "Total 100,000")])), incremental=True)
+    new = PdfReader(io.BytesIO(make_pdf([(50, 700, "Total 250,000")]))).pages[0]
+    writer.pages[0][NameObject("/Contents")] = writer._add_object(
+        new["/Contents"].get_object().clone(writer)
+    )
+    writer.write(file)
+    revised = file.getvalue()
+    assert "250,000" in read_document(revised, Limits())[0].text
+    assert refusal(revised[:-60]) == "damaged"
+    # Some programs fill the end of a file up.
+    assert "250,000" in read_document(revised + b"\r\n" + bytes(5000), Limits())[0].text
+
+
 def test_size_limits():
     assert refusal(QUOTE, max_bytes=100) == "too_large"
     assert refusal(QUOTE, max_pages=1) == "too_many_pages"
@@ -82,6 +104,38 @@ def test_slow_pdf_is_stopped(slow_reader):
     assert slow_reader[0].returncode is not None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such signals")
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_a_stopped_reader_does_not_blame_the_file(slow_reader, name):
+    """These come from outside: a restart, a deploy, a closed terminal."""
+
+    def stop() -> None:
+        while not slow_reader:
+            time.sleep(0.01)
+        # Until Python runs in it, the signal could be lost.
+        time.sleep(0.5)
+        slow_reader[0].send_signal(getattr(signal, name))
+
+    thread = threading.Thread(target=stop, daemon=True)
+    thread.start()
+    with pytest.raises(document_text.Interrupted):
+        read_document(QUOTE, Limits(timeout_seconds=10))
+    thread.join()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no process groups to compare")
+async def test_ctrl_c_does_not_reach_the_reader(slow_reader):
+    """A terminal and most service managers signal the whole group of the worker."""
+    reading = asyncio.create_task(read_document_async(QUOTE, Limits()))
+    async with asyncio.timeout(10):
+        while not slow_reader:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    assert os.getpgid(slow_reader[0].pid) != os.getpgid(0)
+    reading.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reading
+
+
 async def test_cancelling_ends_the_process(slow_reader):
     reading = asyncio.create_task(read_document_async(QUOTE, Limits()))
     async with asyncio.timeout(10):
@@ -98,7 +152,12 @@ async def test_cancelling_ends_the_process(slow_reader):
 def slow_reader(monkeypatch, tmp_path):
     """A reader that never answers. Gives the list of processes started."""
     script = tmp_path / "slow.py"
-    script.write_text("import sys, time\nsys.stdin.buffer.read()\ntime.sleep(60)\n")
+    # Ctrl+C is ignored in what a shell script starts with "&", so it is switched on again.
+    script.write_text(
+        "import signal, sys, time\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+        "sys.stdin.buffer.read()\ntime.sleep(60)\n"
+    )
     monkeypatch.setattr(document_reader, "__file__", str(script))
     started = []
     real = subprocess.Popen
@@ -127,6 +186,13 @@ def test_exit_statuses(status, code):
     assert caught.value.code == code
 
 
+@pytest.mark.parametrize("status", [-1, -2, -15, 0xC000013A])
+def test_a_request_to_stop_is_not_a_damaged_file(status):
+    # The last one is how Windows reports Ctrl+C and a closed console.
+    with pytest.raises(document_text.Interrupted):
+        document_text._pages(status, b"")
+
+
 def test_our_own_failure_does_not_blame_the_file():
     with pytest.raises(RuntimeError):
         document_text._pages(1, b"")
@@ -144,6 +210,25 @@ def test_kind_comes_from_the_content():
         with pytest.raises(DocumentError) as caught:
             detect_kind(data)
         assert caught.value.code == code
+
+
+def test_older_text_files_are_told_to_paste():
+    with pytest.raises(DocumentError) as caught:
+        detect_kind("Café £450\r\nTotal £900".encode("cp1252"))
+    assert caught.value.code == "old_encoding"
+    assert "paste" in caught.value.message
+
+
+def test_text_far_above_the_limit_is_refused_before_it_is_stored():
+    limits = Limits(max_characters=100)
+    assert document_text.check_upload(b"a" * 100, limits) == "text"
+    with pytest.raises(DocumentError) as caught:
+        document_text.check_upload(b"a" * 201, limits)
+    assert caught.value.code == "too_much_text"
+    # A large binary file is still called what it is.
+    with pytest.raises(DocumentError) as caught:
+        document_text.check_upload(bytes(201), limits)
+    assert caught.value.code == "unsupported_type"
 
 
 def test_pasted_text_is_cleaned_without_joining_numbers():

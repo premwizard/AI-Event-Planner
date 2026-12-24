@@ -40,6 +40,7 @@ describe("signing out", () => {
     setUp();
     await press();
     await waitFor(() => expect(getLogin()).toBeNull());
+    expect(sessionStorage.getItem(draft)).toBeNull();
   });
 
   it("keeps drafts when a login merely expires", () => {

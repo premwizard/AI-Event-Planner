@@ -65,6 +65,7 @@ async def test_saved_quote_holds_the_whole_price(planner_client, priced_event):
     # These are for the price screen only. A saved quote has its similar events.
     for line in price["lines"]:
         del line["evidence"], line["per_guest"], line["past_amount"], line["vendors"]
+        del line["tax_not_stated"]
     assert "known_total" not in snapshot["price"]
     assert snapshot["price"] == {name: price[name] for name in snapshot["price"]}
     del snapshot["price"]

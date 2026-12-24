@@ -14,7 +14,8 @@ export function quoteWith(changes: Partial<VendorQuote> = {}): VendorQuote {
   return {
     id: "q1", event_id: "e1", document_id: "d1", vendor_name: "Green Fork", status: "draft",
     selected: false, total: "145000.00", expires_on: null, created_at: "2026-12-01T00:00:00Z",
-    categories: ["catering"], tax_included: "yes", tax_amount: null, deposit: null, currency: null,
+    categories: ["catering"], tax_included: "yes", tax_amount: null, deposit: null, currency: "INR",
+    version: 1,
     terms: "", notes: "", items: [itemWith()], problems: [], difference: "0.00",
     sources: { total: { page: 1, words: "Total 1,45,000.00", verified: true } }, ...changes,
   };
@@ -32,7 +33,7 @@ export function documentWith(changes: Partial<DocumentRecord> = {}): DocumentRec
   return {
     id: "d1", event_id: "e1", kind: "quote", filename: "fork.pdf", content_type: "application/pdf",
     size: 10, status: "ready", failure: null, page_count: 1, created_at: "2026-12-01T00:00:00Z",
-    quote_id: null, ...changes,
+    quote_id: null, unread_pages: [], ...changes,
   };
 }
 
@@ -41,14 +42,14 @@ export function comparedWith(changes: Partial<ComparedQuote> = {}): ComparedQuot
     id: "q1", vendor_name: "Green Fork", selected: false, total: "145000.00",
     category_amount: "145000.00", per_guest: "805.56", past_difference: "-5000.00",
     tax_included: "yes", tax_amount: null, deposit: null, deposit_percent: null, expires_on: null,
-    days_left: null, terms: "", services: { food: "145000.00" }, ...changes,
+    days_left: null, terms: "", services: { food: "145000.00" }, currency: "INR", ...changes,
   };
 }
 
 export function comparisonWith(changes: Partial<Comparison> = {}): Comparison {
   return {
     category: "catering", guest_count: 180, services: ["food"], past_amount: "150000.00",
-    past_per_guest: "833.33", past_count: 4, quotes: [comparedWith()], paid_twice: [], drafts: 0,
+    past_per_guest: "833.33", past_count: 4, quotes: [comparedWith()], paid_twice: [], may_overlap: [], drafts: 0,
     ...changes,
   };
 }

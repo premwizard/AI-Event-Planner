@@ -17,7 +17,6 @@ export interface SettingsDraft {
 export type SettingsField = "business_name" | "charge_value" | "yearly_increase" | "client_tax_rate";
 export type SettingsProblems = Partial<Record<SettingsField, string>>;
 
-/** Also the order on screen, so focus goes to the first problem. */
 export const SETTINGS_FIELDS: SettingsField[] = [
   "business_name",
   "charge_value",
@@ -89,6 +88,27 @@ export function changesFrom(workspace: Workspace, values: Values): SettingsChang
     (field) => changed.includes(field) || (charge && field.startsWith("charge_")),
   );
   return Object.fromEntries(sent.map((field) => [field, values[field]]));
+}
+
+/**
+ * The draft after a save. A field that still reads as it was sent takes the saved value, which
+ * can hold another tab's change. Anything typed while the save was running stays.
+ */
+export function refill(draft: SettingsDraft, sent: SettingsDraft, workspace: Workspace): SettingsDraft {
+  const fresh = draftFrom(workspace);
+  const keep = (field: "business_name" | "yearly_increase" | "client_tax_rate") =>
+    draft[field] === sent[field] ? fresh[field] : draft[field];
+  // A value means nothing without its kind, so the two are taken or kept together.
+  const { charge_kind: kind } = draft;
+  const sameCharge = kind === sent.charge_kind && draft.charges[kind] === sent.charges[kind];
+  const saved = workspace.charge_kind;
+  return {
+    business_name: keep("business_name"),
+    charge_kind: sameCharge ? saved : kind,
+    charges: sameCharge ? { ...draft.charges, [saved]: fresh.charges[saved] } : draft.charges,
+    yearly_increase: keep("yearly_increase"),
+    client_tax_rate: keep("client_tax_rate"),
+  };
 }
 
 /** Whether leaving now would lose something, including text that cannot be saved yet. */

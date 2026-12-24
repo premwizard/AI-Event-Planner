@@ -3,10 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { eventKeys } from "@/features/events/event-queries";
 import { apiFetch, type Schemas } from "@/lib/api";
-import { hasCode } from "@/lib/api-error";
+import { hasCode, mayHaveSaved } from "@/lib/api-error";
 import type { Stage } from "@/lib/event-names";
 
-export type EventRecord = Schemas["EventOut"];
+export type EventRecord = Schemas["EventDetail"];
 export type Price = Schemas["PriceOut"];
 
 export function useEventQuery(eventId: string) {
@@ -33,8 +33,10 @@ function useEventChanged(eventId: string) {
       void client.invalidateQueries({ queryKey: eventKeys.all });
     },
     refused: (error: unknown) => {
-      // Closed in another tab. Loading it again shows the event as it is now.
-      if (hasCode(error, "event_closed")) void client.invalidateQueries({ queryKey: eventKeys.all });
+      // Closed in another tab, or saved without a reply. Loading it again shows it as it is now.
+      if (hasCode(error, "event_closed") || mayHaveSaved(error)) {
+        void client.invalidateQueries({ queryKey: eventKeys.all });
+      }
     },
   };
 }

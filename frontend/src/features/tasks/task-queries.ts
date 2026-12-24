@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { eventKeys } from "@/features/events/event-queries";
 import { apiFetch, type Schemas } from "@/lib/api";
-import { hasCode } from "@/lib/api-error";
+import { hasCode, mayHaveSaved } from "@/lib/api-error";
 import type { Task } from "./task-list";
 
 type TaskPage = Schemas["Page_TaskOut_"];
@@ -43,9 +43,12 @@ function replaceTask(client: QueryClient, eventId: string, id: string, values: P
   );
 }
 
-/** A refusal can mean the event was closed or the task deleted in another tab. */
+/**
+ * A refusal can mean the event was closed or the task deleted in another tab. After a lost reply
+ * the planner is asked to check, so the list has to show what was really saved.
+ */
 function refreshAfterError(client: QueryClient, error: unknown) {
-  if (hasCode(error, "event_closed") || hasCode(error, "task_not_found")) {
+  if (hasCode(error, "event_closed") || hasCode(error, "task_not_found") || mayHaveSaved(error)) {
     void client.invalidateQueries({ queryKey: eventKeys.all });
   }
 }

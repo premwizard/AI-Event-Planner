@@ -13,9 +13,9 @@ from app.models.event import Event
 from app.models.vendor_quote import VendorQuote
 from app.models.workspace import Workspace
 from app.schemas.pricing import PriceUpdate
+from app.services.chosen_quotes import ChosenVendors, add_up
 from app.services.events import get_event
 from app.services.pricing import PastEvent, PriceInput, PriceResult, suggest_price
-from app.services.quote_checks import category_totals
 from app.services.stages import check_active
 from app.services.workspaces import check_charge
 
@@ -44,35 +44,19 @@ async def find_past_events(session: AsyncSession, event: Event) -> list[Event]:
     return list(await session.scalars(query))
 
 
-async def _selected_quotes(session: AsyncSession, event: Event) -> list[VendorQuote]:
+async def selected_quotes(
+    session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID
+) -> list[VendorQuote]:
     query = (
         select(VendorQuote)
         .where(
-            VendorQuote.workspace_id == event.workspace_id,
-            VendorQuote.event_id == event.id,
+            VendorQuote.workspace_id == workspace_id,
+            VendorQuote.event_id == event_id,
             VendorQuote.selected,
         )
         .order_by(VendorQuote.created_at, VendorQuote.id)
     )
     return list(await session.scalars(query))
-
-
-async def selected_quote_totals(session: AsyncSession, event: Event) -> dict[Category, Decimal]:
-    """What the chosen vendors cost per category, tax included."""
-    totals: dict[Category, Decimal] = {}
-    for quote in await _selected_quotes(session, event):
-        for category, amount in category_totals(quote).items():
-            totals[category] = totals.get(category, Decimal(0)) + amount
-    return totals
-
-
-async def selected_vendors(session: AsyncSession, event: Event) -> dict[Category, list[str]]:
-    """The names behind those totals, for the planner's own screens."""
-    vendors: dict[Category, list[str]] = {}
-    for quote in await _selected_quotes(session, event):
-        for category in category_totals(quote):
-            vendors.setdefault(category, []).append(quote.vendor_name)
-    return vendors
 
 
 async def _saved_overrides(session: AsyncSession, event: Event) -> dict[Category, Decimal]:
@@ -83,9 +67,16 @@ async def _saved_overrides(session: AsyncSession, event: Event) -> dict[Category
 
 
 async def read_price(
-    session: AsyncSession, workspace: Workspace, event_id: uuid.UUID
-) -> tuple[Event, PriceResult]:
-    """The price as last saved, without making other requests wait."""
+    session: AsyncSession,
+    workspace: Workspace,
+    event_id: uuid.UUID,
+    *,
+    also: Category | None = None,
+) -> tuple[Event, PriceResult, ChosenVendors]:
+    """The price as last saved, without making other requests wait.
+
+    `also` adds a line for a category that the event may not need, to look at its past.
+    """
     # One statement sees one moment, so a save in between cannot mix its charge with
     # older overrides. The event repeats on each row, once per override.
     query = (
@@ -105,13 +96,14 @@ async def read_price(
         raise AppError(404, "event_not_found", "Event not found")
     event = rows[0][0]
     overrides = {override.category: override.amount for _, override in rows if override}
-    return event, await _calculate(session, workspace, event, event, overrides)
+    return event, *await _calculate(session, workspace, event, event, overrides, also)
 
 
 async def build_price(session: AsyncSession, workspace: Workspace, event: Event) -> PriceResult:
     """For saves, which hold the event's lock, so its overrides cannot change meanwhile."""
     overrides = await _saved_overrides(session, event)
-    return await _calculate(session, workspace, event, event, overrides)
+    result, _ = await _calculate(session, workspace, event, event, overrides)
+    return result
 
 
 async def _calculate(
@@ -120,13 +112,15 @@ async def _calculate(
     event: Event,
     charge: Event | PriceUpdate,
     overrides: dict[Category, Decimal],
-) -> PriceResult:
+    also: Category | None = None,
+) -> tuple[PriceResult, ChosenVendors]:
     """`charge` is where the planner's charge is read from: the saved event or a request."""
-    selected = await selected_quote_totals(session, event)
+    # Read once, so that an amount never stands beside the names of other vendors.
+    chosen = add_up(await selected_quotes(session, event.workspace_id, event.id))
     # The event's list decides what is priced, and saving a price adds to it. The rest is a
     # safety net, so that no known cost is ever left out. A preview, which must not change
     # the list, gets its new categories this way.
-    used = {*event.needed_categories, *selected, *overrides}
+    used = {*event.needed_categories, *chosen.totals, *overrides, also}
     past = [
         PastEvent(
             id=found.id,
@@ -146,11 +140,11 @@ async def _calculate(
         charge_value=charge.charge_value,
         yearly_increase=workspace.yearly_increase,
         client_tax_rate=workspace.client_tax_rate,
-        selected=selected,
+        selected=chosen.totals,
         overrides=overrides,
     )
     try:
-        return suggest_price(data, past)
+        return suggest_price(data, past), chosen
     except ValueError as error:
         # The API keeps such events out, so this takes data changed some other way.
         message = "This event cannot be priced. Check its guest count and categories"
@@ -164,17 +158,17 @@ def _check_update(event: Event, data: PriceUpdate) -> None:
 
 async def preview_price(
     session: AsyncSession, workspace: Workspace, event_id: uuid.UUID, data: PriceUpdate
-) -> tuple[Event, PriceResult]:
+) -> tuple[Event, PriceResult, ChosenVendors]:
     """What saving would give. Runs while the planner types, so it takes no lock."""
     event = await get_event(session, workspace.id, event_id)
     _check_update(event, data)
     # The event is left as it is: changing it here would send an update to the database.
-    return event, await _calculate(session, workspace, event, data, data.overrides)
+    return event, *await _calculate(session, workspace, event, data, data.overrides)
 
 
 async def save_price(
     session: AsyncSession, workspace: Workspace, event_id: uuid.UUID, data: PriceUpdate
-) -> tuple[Event, PriceResult]:
+) -> tuple[Event, PriceResult, ChosenVendors]:
     """Replace the charge and every override together or not at all.
 
     A category priced here joins the event's list. Only an edit of the event takes one off.
@@ -200,6 +194,6 @@ async def save_price(
         for category, amount in data.overrides.items()
     )
     # Priced before the commit, so the reply shows this save and not a later one.
-    result = await _calculate(session, workspace, event, data, data.overrides)
+    result, chosen = await _calculate(session, workspace, event, data, data.overrides)
     await session.commit()
-    return event, result
+    return event, result, chosen

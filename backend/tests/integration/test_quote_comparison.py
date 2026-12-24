@@ -40,7 +40,9 @@ async def test_vendors_stand_side_by_side(planner_client, event, session, compar
     assert (first["category_amount"], first["per_guest"]) == ("3600.00", "24.00")
     assert (first["past_difference"], first["tax_amount"]) == ("-900.00", None)
     assert first["services"] == {"food": "3000.00", "staff": "600.00"}
-    assert (second["category_amount"], second["past_difference"]) == ("4800.00", "300.00")
+    # Per guest with the added tax too, or a vendor with tax on top would look cheaper.
+    assert (second["category_amount"], second["per_guest"]) == ("4800.00", "32.00")
+    assert second["past_difference"] == "300.00"
     assert (second["tax_amount"], second["deposit_percent"]) == ("300.00", 50)
     assert "staff" not in second["services"]
 
@@ -49,6 +51,57 @@ async def test_an_empty_comparison_still_shows_the_past(event, session, compare)
     await add_past_event(session, event.id)
     body = await compare()
     assert (body["quotes"], body["past_amount"], body["drafts"]) == ([], "4500.00", 0)
+
+
+async def test_the_past_is_shown_for_a_category_the_event_did_not_list(
+    planner_client, event, session, compare
+):
+    await add_past_event(session, event.id, costs={"venue": "3000", "music": "900"})
+    quote = await add_quote(planner_client, event.id, line("700", "music", "sound"))
+    before = await compare("music")
+    assert (before["past_amount"], before["past_count"]) == ("900.00", 1)
+    assert before["quotes"][0]["past_difference"] == "-200.00"
+    # The price itself still covers only what the event needs.
+    lines = (await price(planner_client, event))["lines"]
+    assert [line["category"] for line in lines] == ["venue", "catering"]
+    path = f"/vendor-quotes/{quote['id']}/selected"
+    await planner_client.put(path, json={"selected": True})
+    after = await compare("music")
+    assert after["quotes"][0].pop("selected") != before["quotes"][0].pop("selected")
+    assert after == before
+
+
+@pytest.mark.parametrize(
+    "tax,missing",
+    [
+        ({"tax_included": "yes"}, False),
+        ({"tax_included": "unknown"}, True),
+        ({"tax_included": "no"}, True),
+        ({"tax_included": "no", "tax_amount": "10", "total": "1010"}, False),
+        ({"tax_included": "unknown", "tax_amount": "10", "total": "1010"}, False),
+    ],
+)
+async def test_the_price_says_when_a_vendors_tax_is_not_in_it(planner_client, event, tax, missing):
+    await add_quote(planner_client, event.id, selected=True, **tax)
+    body = await price(planner_client, event)
+    assert line_of(body, "catering")["tax_not_stated"] is missing
+    assert line_of(body, "venue")["tax_not_stated"] is False
+    typed = {"charge_kind": "markup", "charge_value": "20", "overrides": {"catering": "5"}}
+    path = f"/events/{event.id}/price"
+    # The planner's own amount is what it is.
+    preview = (await planner_client.post(f"{path}/preview", json=typed)).json()
+    assert line_of(preview, "catering")["tax_not_stated"] is False
+    typed["overrides"] = {}
+    saved = (await planner_client.put(path, json=typed)).json()
+    assert line_of(saved, "catering")["tax_not_stated"] is missing
+
+
+async def test_amounts_and_vendor_names_come_from_one_read(planner_client, event):
+    """Two reads could show one vendor's amount with another vendor's name."""
+    await add_quote(planner_client, event.id, selected=True)
+    with count_queries() as statements:
+        await price(planner_client, event)
+    assert sum("vendor_quotes.vendor_name" in statement for statement in statements) == 1
 
 
 async def test_a_package_counts_once_in_each_category(planner_client, event, compare):

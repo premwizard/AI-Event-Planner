@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from app.models.event import EventCost
 from tests.factories import completion_data, create_event
 from tests.locks import race
+from tests.quote_helpers import add_quote, line
 
 
 async def test_stage_moves_and_cancels(planner_client, event):
@@ -41,6 +42,39 @@ async def test_complete_requires_every_needed_cost(planner_client, event):
     assert [item["field"] for item in r.json()["error"]["details"]] == ["body.costs.catering"]
     saved = (await planner_client.get(f"/events/{event.id}")).json()
     assert (saved["stage"], saved["charged_amount"], saved["costs"]) == ("inquiry", None, {})
+
+
+async def test_complete_requires_the_cost_of_every_chosen_vendor(planner_client, event):
+    url = f"/events/{event.id}"
+    await add_quote(planner_client, event.id, line("50", "decor", "flowers"))
+    package = [line("700", "music", "sound"), line("300")]
+    await add_quote(planner_client, event.id, *package, selected=True)
+    before = (await planner_client.get(url)).json()
+    assert before["needed_categories"] == ["venue", "catering"]
+    assert before["cost_categories"] == ["venue", "catering", "music"]
+
+    r = await planner_client.post(f"{url}/complete", json=completion_data())
+    assert r.status_code == 422
+    assert [item["field"] for item in r.json()["error"]["details"]] == ["body.costs.music"]
+    body = completion_data()
+    body["costs"]["music"] = "650"
+    r = await planner_client.post(f"{url}/complete", json=body)
+    assert (r.status_code, r.json()["costs"]["music"]) == (200, "650.00")
+
+
+async def test_every_reply_with_one_event_names_the_costs_it_will_ask_for(planner_client, event):
+    url = f"/events/{event.id}"
+    await add_quote(planner_client, event.id, line("700", "music", "sound"), selected=True)
+    saved = (await planner_client.get(url)).json()
+    renamed = (await planner_client.patch(url, json={"name": saved["name"]})).json()
+    moved = (await planner_client.post(f"{url}/stage", json={"stage": "booked"})).json()["event"]
+    assert renamed == saved
+    assert moved == saved | {"stage": "booked"}
+    created = await create_event(planner_client, needed_categories=["decor"])
+    assert created["cost_categories"] == ["decor"]
+    # A list would need one more query per event, and nothing there asks for costs.
+    [first, _] = (await planner_client.get("/events")).json()["items"]
+    assert "cost_categories" not in first
 
 
 @pytest.mark.parametrize(

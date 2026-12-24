@@ -191,6 +191,7 @@ const emptyLine = (category: Category): PriceLineDetail => ({
   basis: "missing",
   match_count: 0,
   low_confidence: false,
+  tax_not_stated: false,
   per_guest: null,
   evidence: [],
   past_amount: null,

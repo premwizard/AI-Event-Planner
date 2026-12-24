@@ -67,6 +67,11 @@ export function AccountForm({ mode, next, expired = false }: AccountFormProps) {
     return problem?.field === field ? problem.message : undefined;
   }
 
+  function keepTyped(typed: FormData) {
+    setEmail((now) => now || String(typed.get("email") ?? ""));
+    setPassword((now) => now || String(typed.get("password") ?? ""));
+  }
+
   function startOver() {
     setAttempt(0);
     submit.reset();
@@ -82,7 +87,12 @@ export function AccountForm({ mode, next, expired = false }: AccountFormProps) {
   const other = mode === "sign-in" ? "sign-up" : "sign-in";
   return (
     <AccountSheet title={words.title}>
-      <CheckedForm attempt={attempt} serverError={submit.error} onSubmit={handleSubmit}>
+      <CheckedForm
+        attempt={attempt}
+        serverError={submit.error}
+        onSubmit={handleSubmit}
+        onTypedEarly={keepTyped}
+      >
         {expired && mode === "sign-in" && <p>Sign in again to carry on where you were.</p>}
         <TextField
           label="Email"

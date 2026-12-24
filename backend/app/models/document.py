@@ -1,6 +1,7 @@
 import uuid
 
-from sqlalchemy import ForeignKeyConstraint, Index, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, text_enum
@@ -38,6 +39,10 @@ class Document(Base):
     # A code from services/document_failures.py. A queued document with one is being retried.
     failure: Mapped[str | None] = mapped_column(String(30))
     page_count: Mapped[int | None]
+    # Pages that are pictures, so the planner has to look at them.
+    unread_pages: Mapped[list[int]] = mapped_column(
+        ARRAY(Integer), default=list, server_default="{}"
+    )
 
 
 class DocumentPage(Base):

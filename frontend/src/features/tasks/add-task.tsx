@@ -3,7 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/button";
 import { TextField } from "@/components/text-field";
-import { fieldMessage, messageFor } from "@/lib/api-error";
+import { failureText, fieldMessage } from "@/lib/api-error";
 import { classNames } from "@/lib/class-names";
 import { isRedirecting } from "@/lib/query";
 import { lineLook } from "./line";
@@ -47,7 +47,7 @@ export function AddTask({ eventId, onAdded }: AddTaskProps) {
 
   const error = fieldMessage(add.error, "title") ?? fieldMessage(add.error, "due_date");
   return (
-    <form noValidate onSubmit={handleSubmit} className={lineLook(false)}>
+    <form method="post" noValidate onSubmit={handleSubmit} className={lineLook(false)}>
       <div className="col-start-2 pb-4 pl-9">
         <input
           ref={titleField}
@@ -76,7 +76,7 @@ export function AddTask({ eventId, onAdded }: AddTaskProps) {
         </div>
         {add.isError && !isRedirecting(add.error) && (
           <p role="alert" className="mt-2 font-bold text-late">
-            Not added. {error ?? messageFor(add.error)}
+            {error ? `Not added. ${error}` : failureText("Not added.", add.error)}
           </p>
         )}
       </div>

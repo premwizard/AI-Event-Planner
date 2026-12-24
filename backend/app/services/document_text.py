@@ -9,11 +9,11 @@ import asyncio
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
-import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
@@ -22,12 +22,20 @@ from app.services.document_reader import clean_text
 
 # How a process ends when the system kills it (SIGKILL), which Linux does when memory runs out.
 KILLED = -9
+# A request to stop: a closed terminal, Ctrl+C and SIGTERM, then Windows' word for the first two.
+STOPPED = (-1, -2, -15, 0xC000013A)
 # How often a running reader is checked against its deadline.
 CHECK_SECONDS = 0.1
+# Characters that text does not have. Counted by a pattern, because a file can hold millions.
+CONTROLS = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+# Enough of a text to see what it is.
+SAMPLE = 100_000
+CONTROL_BYTES = re.compile(rb"[\x00-\x08\x0e-\x1f\x7f]")
 
 MESSAGES = {
     "empty": "This file has no text in it.",
     "unsupported_type": "Upload a PDF or a plain text file.",
+    "old_encoding": "This text file is in an older format. Copy its text and paste it instead.",
     "too_large": "This file is too large. The limit is 10 MB.",
     "too_many_pages": "This PDF has too many pages. Upload only the pages with the quote.",
     "too_much_text": "There is too much text here. Keep only the part with the quote.",
@@ -48,6 +56,10 @@ class DocumentError(Exception):
         super().__init__(self.message)
 
 
+class Interrupted(Exception):
+    """The reader was told to stop from outside. The file is fine, so it can be read again."""
+
+
 @dataclass(frozen=True)
 class Limits:
     max_bytes: int = 10 * 1024 * 1024
@@ -62,6 +74,8 @@ class Limits:
 class PageText:
     number: int
     text: str
+    # A picture with little or no text.
+    unread: bool = False
 
 
 def _decode(data: bytes) -> str | None:
@@ -71,26 +85,36 @@ def _decode(data: bytes) -> str | None:
         text = data.decode(encoding)
     except UnicodeDecodeError:
         return None
-    # A few stray control characters happen in pasted text; many mean a binary file.
-    controls = sum(c not in "\t\n\r\f\v" and unicodedata.category(c) == "Cc" for c in text)
-    return None if controls > max(4, len(text) // 100) else text
+    # A few stray ones happen in pasted text; many mean a binary file.
+    controls = len(CONTROLS.findall(text[:SAMPLE]))
+    return None if controls > max(4, min(len(text), SAMPLE) // 100) else text
 
 
 def detect_kind(data: bytes) -> Literal["pdf", "text"]:
     """Decide from the content alone. Names and declared types can say anything."""
-    if not data:
+    return check_upload(data, Limits())
+
+
+def check_upload(data: bytes, limits: Limits) -> Literal["pdf", "text"]:
+    """The kind of file, or a DocumentError for one that needs no further look.
+
+    Takes some milliseconds for a large file, so async code calls it in a thread.
+    """
+    if not data.strip():
         raise DocumentError("empty")
-    if data[:1024].removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"%PDF-"):
-        return "pdf"
-    if _decode(data) is None:
-        raise DocumentError("unsupported_type")
-    return "text"
-
-
-def _check(data: bytes, limits: Limits) -> Literal["pdf", "text"]:
     if len(data) > limits.max_bytes:
         raise DocumentError("too_large")
-    return detect_kind(data)
+    if data[:1024].removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"%PDF-"):
+        return "pdf"
+    text = _decode(data)
+    if text is None:
+        # Text from before UTF-8 has other letters, but no control characters at all.
+        old_text = CONTROL_BYTES.search(data) is None
+        raise DocumentError("old_encoding" if old_text else "unsupported_type")
+    # Cleaning can make text shorter, but not by half.
+    if len(text) > 2 * limits.max_characters:
+        raise DocumentError("too_much_text")
+    return "text"
 
 
 def _read_text(data: bytes, limits: Limits) -> list[PageText]:
@@ -118,6 +142,8 @@ def _pages(status: int, output: bytes) -> list[PageText]:
         raise DocumentError("too_complex")
     if status == document_reader.OUT_OF_TIME:
         raise DocumentError("too_slow")
+    if status in STOPPED:
+        raise Interrupted
     # A crash: a signal is a negative number, and Windows uses very large ones.
     if status < 0 or status >= 0x80000000:
         raise DocumentError("damaged")
@@ -127,12 +153,23 @@ def _pages(status: int, output: bytes) -> list[PageText]:
     result = json.loads(output)
     if "error" in result:
         raise DocumentError(result["error"])
-    return [PageText(number, text) for number, text in enumerate(result["pages"], 1)]
+    unread = result["unread"]
+    return [
+        PageText(number, text, number in unread) for number, text in enumerate(result["pages"], 1)
+    ]
 
 
 def _environment() -> dict[str, str]:
     """No settings or secrets. Windows programs cannot start without this one value."""
     return {name: os.environ[name] for name in ("SYSTEMROOT",) if name in os.environ}
+
+
+def _own_group() -> dict:
+    """Ctrl+C and most service managers signal the worker's whole group. The reader is kept out
+    of it, so that the worker can finish the document first."""
+    if sys.platform == "win32":
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
 
 
 def _read_pdf(data: bytes, limits: Limits, stopped: threading.Event) -> list[PageText]:
@@ -144,6 +181,7 @@ def _read_pdf(data: bytes, limits: Limits, stopped: threading.Event) -> list[Pag
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         env=_environment(),
+        **_own_group(),
     )
     try:
         waiting_input: bytes | None = data
@@ -164,7 +202,7 @@ def _read_pdf(data: bytes, limits: Limits, stopped: threading.Event) -> list[Pag
 
 
 def _read(data: bytes, limits: Limits, stopped: threading.Event) -> list[PageText]:
-    if _check(data, limits) == "text":
+    if check_upload(data, limits) == "text":
         return _read_text(data, limits)
     return _read_pdf(data, limits, stopped)
 

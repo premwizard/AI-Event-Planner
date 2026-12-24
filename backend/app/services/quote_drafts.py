@@ -10,11 +10,12 @@ from app.schemas.fields import FIRST_YEAR, LAST_YEAR
 from app.services.document_reader import clean_text
 from app.services.document_text import PageText
 from app.services.pricing import money
+from app.services.quote_currency import read_currency, says_currency
+from app.services.quote_numbers import read_amount, says_amount, says_percent
+from app.services.quote_tax import says_tax
 from app.services.quote_words import (
     find_words,
-    read_amount,
     read_date,
-    says_amount,
     says_date,
     says_text,
 )
@@ -25,7 +26,8 @@ MOST = Decimal("9999999999.99")
 
 
 def _source(place: tuple[int, str] | None, claim: Found | FoundItem, backed: bool) -> dict:
-    page, words = place or (claim.page, claim.words[:300])
+    # The page's text is clean already. The model's own words may hold what cannot be stored.
+    page, words = place or (claim.page, clean_text(claim.words[:300]))
     return {"page": page, "words": words, "verified": place is not None and backed}
 
 
@@ -64,7 +66,7 @@ class _Draft:
         share = read_amount(claim.value.strip().rstrip("% "))
         if share is None or not 0 <= share <= 100 or total is None:
             return None
-        self.keep("deposit", claim, lambda words: "%" in words and says_amount(words, share))
+        self.keep("deposit", claim, lambda words: says_percent(words, share))
         return money(total * share / 100)
 
     def item(self, claim: FoundItem, position: int) -> VendorQuoteItem:
@@ -102,10 +104,12 @@ def _tax(
     claim = reading.tax
     if claim and claim.included != TaxIncluded.UNKNOWN:
         place = find_words(claim.words, claim.page, draft.pages)
-        # "Included" would silence a warning, so it needs words that are really there.
+        # Words that are nowhere in the document are no claim at all. Words that do not clearly
+        # say it leave the claim unverified, and that still shows a warning.
         if place is not None:
             included = claim.included
-            draft.sources["tax_included"] = {"page": place[0], "words": place[1], "verified": True}
+            sure = says_tax(place[1], included=included == TaxIncluded.YES)
+            draft.sources["tax_included"] = {"page": place[0], "words": place[1], "verified": sure}
     if included == TaxIncluded.UNKNOWN and amount is not None:
         # A stated tax is on top of the lines, unless the lines alone already make the total.
         included = TaxIncluded.YES if lines == total else TaxIncluded.NO
@@ -125,7 +129,15 @@ def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]
     if expires_on:
         draft.keep("expires_on", reading.expires_on, lambda words: says_date(words, expires_on))
 
-    currency = draft.text("currency", reading.currency, 3).upper()
+    currency = None
+    if reading.currency and reading.currency.value.strip():
+        currency = read_currency(reading.currency.value)
+        # An unclear one, such as "$", is kept too: as a question instead of a value.
+        draft.keep(
+            "currency",
+            reading.currency,
+            lambda words: currency is not None and says_currency(words, currency),
+        )
     # Terms that the document does not contain are dropped: there is no amount to check them by.
     terms = [
         " ".join(place[1].split())
@@ -145,7 +157,7 @@ def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]
         tax_amount=tax_amount,
         deposit=draft.deposit(reading.deposit, total),
         expires_on=expires_on,
-        currency=currency if len(currency) == 3 and currency.isalpha() else None,
+        currency=currency,
         terms="\n".join(terms),
         notes="",
         sources=draft.sources,

@@ -101,11 +101,9 @@ test("a file that cannot be read says why, and the original can be opened", asyn
   await page.getByRole("link", { name: "Choose another file" }).click();
   await page.getByLabel("Quote file").setInputFiles({ ...cut, name: "whole.pdf", buffer: good });
   await reviewOpens(page);
-  if (test.info().project.name === "desktop") {
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Open the original" }).click();
-    expect((await download).suggestedFilename()).toBe("whole.pdf");
-  }
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Open the original" }).click();
+  expect((await download).suggestedFilename()).toBe("whole.pdf");
   await page.goto(`${eventPage}/quotes`);
   await expect(page.getByRole("link", { name: "See why cut.pdf" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Check Green Fork Kitchen" })).toBeVisible();

@@ -87,6 +87,57 @@ describe("comparing", () => {
   });
 });
 
+describe("quotes that need care", () => {
+  it("warns softly when an open-ended line may cover the same thing", async () => {
+    open({ "GET /events/e1/quote-comparison": comparisonWith({ may_overlap: ["other"] }) });
+    const words = await screen.findByText("These quotes may cover the same thing");
+    // The highlighter is for what is certain.
+    expect(words).not.toHaveClass("mark");
+    expect(screen.queryByText(/Paid twice/)).not.toBeInTheDocument();
+  });
+
+  it("shows another currency, says why it cannot be chosen, and compares it with nothing", async () => {
+    const abroad = comparedWith({ currency: "USD", category_amount: "1450000.00", past_difference: null });
+    open({ "GET /events/e1/quote-comparison": comparisonWith({ quotes: [abroad] }) });
+    expect(await screen.findByText("USD 1,450,000")).toBeVisible();
+    expect(screen.getByText("Enter its amounts in INR to choose it.")).toBeVisible();
+    expect(screen.getByRole("checkbox")).toBeDisabled();
+    expect(await row(/Against/)).toHaveTextContent("Nothing to compare");
+    expect(await row("Food")).toHaveTextContent("USD 145,000");
+  });
+
+  it("says when the currency is not clear, and leads to the quote", async () => {
+    const unclear = comparedWith({ currency: null, past_difference: null });
+    open({ "GET /events/e1/quote-comparison": comparisonWith({ quotes: [unclear] }) });
+    expect(await screen.findByRole("checkbox", { name: /Green Fork/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox")).toHaveAccessibleDescription("Its currency is not clear.");
+    expect(await row("Food")).toHaveTextContent("Food1,45,000");
+    expect(screen.getByRole("link", { name: "Choose the currency of Green Fork" })).toHaveAttribute(
+      "href", "/events/e1/quotes/q1",
+    );
+  });
+
+  it("lets a chosen quote in another currency go", async () => {
+    open({ "GET /events/e1/quote-comparison": comparisonWith({ quotes: [comparedWith({ currency: "USD", selected: true })] }) });
+    expect(await screen.findByRole("checkbox")).toBeEnabled();
+    expect(screen.getByText("Not in INR, so the price is wrong while it is chosen.")).toBeVisible();
+  });
+
+  it("works with replies that do not have the new fields yet", async () => {
+    const old = comparisonWith({ may_overlap: undefined, quotes: [comparedWith({ currency: undefined })] });
+    open({ "GET /events/e1/quote-comparison": old });
+    expect(await screen.findByRole("checkbox")).toBeEnabled();
+    expect(await row("Food")).toHaveTextContent("Food1,45,000");
+  });
+
+  it("sizes every vendor's price for the longest one", async () => {
+    const long = comparedWith({ id: "q2", category_amount: "10250000.50" });
+    open({ "GET /events/e1/quote-comparison": comparisonWith({ quotes: [comparedWith(), long] }) });
+    const table = await screen.findByRole("table");
+    expect(table.style.getPropertyValue("--letters")).toBe(String("1,02,50,000.50".length));
+  });
+});
+
 describe("around the comparison", () => {
   it("lists what still has to be checked", async () => {
     open({

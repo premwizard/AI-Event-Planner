@@ -1,5 +1,6 @@
 """Uploaded files: accepting, listing, trying again and deleting them."""
 
+import asyncio
 import hashlib
 import unicodedata
 import uuid
@@ -15,7 +16,7 @@ from app.jobs.queue import enqueue_file_deletion, enqueue_reading
 from app.models.document import Document, DocumentPage
 from app.models.enums import DocumentKind, DocumentStatus, QuoteStatus
 from app.models.vendor_quote import VendorQuote
-from app.services.document_text import DocumentError, Limits, detect_kind
+from app.services.document_text import DocumentError, Limits, check_upload
 from app.services.events import get_event
 from app.services.stages import check_active
 from app.services.storage import FolderStorage, new_key
@@ -33,14 +34,10 @@ def safe_filename(name: str | None) -> str:
     return kept.strip(" .")[-200:] or "Document"
 
 
-def _check_content(data: bytes) -> str:
-    """The content type, found from the bytes. The name and the claimed type are ignored."""
+def _examine(data: bytes) -> tuple[str, str]:
+    """The content type and the hash, both from the bytes. The claimed type is ignored."""
     try:
-        if not data.strip():
-            raise DocumentError("empty")
-        if len(data) > LIMITS.max_bytes:
-            raise DocumentError("too_large")
-        return CONTENT_TYPES[detect_kind(data)]
+        return CONTENT_TYPES[check_upload(data, LIMITS)], hashlib.sha256(data).hexdigest()
     except DocumentError as error:
         raise AppError(422, error.code, error.message) from None
 
@@ -58,10 +55,12 @@ async def add_document(
     """Stores the file and queues the reading of it. The reply does not wait for that."""
     event = await get_event(session, workspace_id, event_id)
     check_active(event.stage)
-    content_type = _check_content(data)
+    # Counted before the look at the file, because looking at a refused one takes work too.
     await count_use(session, workspace_id, "upload", settings.uploads_per_hour)
-    # Counted and saved first, so no connection is held while the file is written.
+    # Saved first, so no connection is held while the file is examined and written.
     await session.commit()
+    # In a thread, because a large file would hold up everyone else's requests.
+    content_type, content_hash = await asyncio.to_thread(_examine, data)
 
     document = Document(
         # Known before the row is saved, because the job needs it.
@@ -72,23 +71,23 @@ async def add_document(
         filename=safe_filename(filename),
         content_type=content_type,
         size=len(data),
-        content_hash=hashlib.sha256(data).hexdigest(),
+        content_hash=content_hash,
         storage_key=new_key(workspace_id),
         status=DocumentStatus.QUEUED,
     )
     await storage.save(document.storage_key, data)
     try:
-        existing = await _add_row(session, document)
+        kept = await _add_row(session, document)
     except BaseException:
         await storage.delete(document.storage_key)
         raise
-    if existing:
+    if kept.storage_key != document.storage_key:
         await storage.delete(document.storage_key)
-    return existing or document
+    return kept
 
 
-async def _add_row(session: AsyncSession, document: Document) -> Document | None:
-    """Returns the earlier document when this exact file is already on the event."""
+async def _add_row(session: AsyncSession, document: Document) -> Document:
+    """Returns the earlier document instead when this exact file is already on the event."""
     await open_event(session, document.workspace_id, document.event_id)
     mine = (
         Document.workspace_id == document.workspace_id,
@@ -96,7 +95,10 @@ async def _add_row(session: AsyncSession, document: Document) -> Document | None
     )
     same = (Document.kind == document.kind, Document.content_hash == document.content_hash)
     # A second press of the button must not give two quotes.
-    if existing := await session.scalar(select(Document).where(*mine, *same).limit(1)):
+    query = select(Document).where(*mine, *same).limit(1).with_for_update()
+    if existing := await session.scalar(query):
+        if existing.status == DocumentStatus.FAILED:
+            await _start_again(session, existing, document.storage_key)
         return existing
     if await session.scalar(select(func.count()).select_from(Document).where(*mine)) >= (
         MAX_DOCUMENTS
@@ -106,7 +108,21 @@ async def _add_row(session: AsyncSession, document: Document) -> Document | None
     # In one transaction, so there is never a file that nobody will read.
     await enqueue_reading(session, document.id)
     await session.commit()
-    return None
+    return document
+
+
+async def _start_again(session: AsyncSession, document: Document, new_file: str) -> None:
+    """The planner sent it again, and the stored file may be what was missing."""
+    await enqueue_file_deletion(session, [document.storage_key])
+    document.storage_key = new_file
+    await _queue_again(session, document)
+
+
+async def _queue_again(session: AsyncSession, document: Document) -> None:
+    document.status = DocumentStatus.QUEUED
+    document.failure = None
+    await enqueue_reading(session, document.id)
+    await session.commit()
 
 
 def _with_quote_id(workspace_id: uuid.UUID):
@@ -185,10 +201,7 @@ async def retry_document(
         raise AppError(409, "document_not_failed", "Only a document that failed can be tried again")
     # Every try can use the AI service, so it counts like an upload.
     await count_use(session, workspace_id, "upload", settings.uploads_per_hour)
-    document.status = DocumentStatus.QUEUED
-    document.failure = None
-    await enqueue_reading(session, document.id)
-    await session.commit()
+    await _queue_again(session, document)
     return document
 
 

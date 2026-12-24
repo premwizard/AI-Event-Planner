@@ -1,27 +1,26 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FocusEvent, type ReactNode } from "react";
-import { AmountField } from "@/components/amount-field";
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { CheckedForm } from "@/components/checked-form";
-import { SelectField } from "@/components/select-field";
-import { TextArea } from "@/components/text-area";
-import { TextField } from "@/components/text-field";
-import { ApiError, messageFor } from "@/lib/api-error";
-import { classNames } from "@/lib/class-names";
+import { LeaveDialog } from "@/features/settings/leave-dialog";
+import { useLeaveWarning } from "@/features/settings/use-leave-warning";
+import { ApiError, hasCode, messageFor } from "@/lib/api-error";
 import { isRedirecting } from "@/lib/query";
-import { useMoney } from "@/lib/use-money";
+import { useSession } from "@/lib/session";
 import { useWorkspace } from "@/lib/workspace";
-import { quotesPath, useSaveQuote, type VendorQuote } from "./quote-api";
-import { QuoteLines } from "./quote-lines";
-import { bodyOf, checkSum, draftOf, firstGap, unreadable, type QuoteDraft, type TaxIncluded } from "./quote-draft";
+import { quotePath, quotesPath, type VendorQuote } from "./quote-api";
+import { QuoteConflict } from "./quote-conflict";
+import {
+  bodyOf, fieldOfDetail, firstGap, tidied, unreadable, type LineDraft, type QuoteDraft,
+} from "./quote-draft";
+import { QuoteFields } from "./quote-fields";
+import { workNames } from "./unsaved-work";
+import { useQuoteWork } from "./use-quote-work";
+import { useSaveQuote } from "./use-save-quote";
 
-const TAX_CHOICES: { value: TaxIncluded; label: string }[] = [
-  { value: "yes", label: "Included in the lines" },
-  { value: "no", label: "Added to the lines" },
-  { value: "unknown", label: "Not in the quote" },
-];
+const UNTICK_FIRST = "Untick this quote before changing its currency.";
 
 interface QuoteFormProps {
   eventId: string;
@@ -34,45 +33,120 @@ interface QuoteFormProps {
   children?: ReactNode;
 }
 
-export function QuoteForm({ eventId, quote, documentId, onActive, children }: QuoteFormProps) {
+export function QuoteForm(props: QuoteFormProps) {
+  const { session } = useSession();
+  // Unsaved work belongs to a person, so there is no form before it is known who types.
+  return session.status === "signed-in" ? <FormOf {...props} userId={session.userId} /> : null;
+}
+
+function FormOf({ eventId, quote, documentId, onActive, children, userId }: QuoteFormProps & { userId: string }) {
   const router = useRouter();
   const { currency } = useWorkspace();
-  const [first] = useState(() => draftOf(quote, currency));
-  const [draft, setDraft] = useState(first);
+  const name = quote
+    ? workNames.quote(quote.id)
+    : documentId ? workNames.typedBeside(documentId) : workNames.typed(eventId);
+  const work = useQuoteWork({ userId, name, quote, currency });
+  const { draft, saved, conflict } = work;
   const [gap, setGap] = useState<{ field: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const save = useSaveQuote({ eventId, quoteId: quote?.id ?? null, documentId });
-  const confirmed = quote?.status === "confirmed";
-  const refused = save.isError && !isRedirecting(save.error) ? save.error : null;
-
-  const set = (changes: Partial<QuoteDraft>) => {
-    setGap(null);
-    setDraft((now) => ({ ...now, ...changes }));
+  const area = useRef<HTMLDivElement>(null);
+  const notice = useRef<HTMLElement>(null);
+  const save = useSaveQuote({
+    eventId, quote, documentId, own: currency, requestId: work.requestId,
+    onSaved(result, open) {
+      work.finish();
+      if (open) router.push(quotesPath(eventId, result.categories[0]));
+    },
+    onRefused(error, open) {
+      const takenBy = quoteOfDocument(error);
+      if (!takenBy) return;
+      work.moveTo(takenBy);
+      if (open) router.replace(quotePath(eventId, takenBy));
+    },
+  });
+  // Not during a save, when leaving loses nothing: a draft whose save fails is still kept.
+  const warning = useLeaveWarning(work.unsaved && !save.busy);
+  const leaving = {
+    ...warning,
+    confirm() {
+      work.forget();
+      warning.confirm();
+    },
   };
-  const errorOf = (field: string) => (gap?.field === field ? gap.message : detailOf(refused, field));
+  const confirmed = quote?.status === "confirmed";
+  const refused = save.error && !isRedirecting(save.error) ? save.error : null;
+
+  useEffect(() => {
+    if (!refused) return;
+    if (conflict && hasCode(refused, "quote_changed")) notice.current?.focus();
+    // The form itself has already moved to a field with an error, if there is one.
+    else if (!area.current?.querySelector('[aria-invalid="true"]')) {
+      area.current?.querySelector<HTMLElement>("[data-about-lines]")?.focus();
+    }
+  }, [refused, conflict]);
+
+  function change(changes: Partial<QuoteDraft>) {
+    // What is typed now would not be part of the quote that is on its way.
+    if (save.busy) return;
+    setGap(null);
+    // The refusal was about the old values.
+    save.clearError();
+    work.change(changes);
+  }
+
+  // A chosen quote stays in the price's currency. Said at the field, when that is what changed.
+  const newCurrency = draft.currency !== saved.currency;
+  const currencyRefused = hasCode(refused, "currency_differs") && newCurrency;
+  function errorOf(field: string): string | undefined {
+    if (gap?.field === field) return gap.message;
+    if (field === "currency" && currencyRefused) return UNTICK_FIRST;
+    if (!(refused instanceof ApiError)) return undefined;
+    return refused.details.find((one) => one.field && fieldOfDetail(draft, one.field) === field)?.message;
+  }
 
   /** A warning about a value, until the planner changes that value. */
-  function hintOf(field: string): string | undefined {
-    const line = /^items\.(\d+)$/.exec(field);
-    const same = line
-      ? sameLine(first.lines[Number(line[1])], draft.lines[Number(line[1])])
-      : first[field as keyof QuoteDraft] === draft[field as keyof QuoteDraft];
-    if (!same) return undefined;
-    return quote?.problems.find((problem) => problem.field === field && !problem.blocking)?.message;
+  const warningFor = (field: string) =>
+    quote?.problems.find((problem) => problem.field === field && !problem.blocking)?.message;
+  function hintOf(field: string) {
+    const name = field as keyof QuoteDraft;
+    if (name === "currency" && draft.currency && draft.currency !== currency) {
+      // One sentence only: the refusal already says it.
+      if (currencyRefused) return undefined;
+      return quote?.selected && newCurrency
+        ? UNTICK_FIRST
+        : `This quote cannot be chosen until its amounts are in ${currency}.`;
+    }
+    return draft[name] === saved[name] ? warningFor(field) : undefined;
   }
-  const marked = (field: string) => {
-    const words = hintOf(field);
-    return words && <span className="mark mx-0!">{words}</span>;
-  };
+  function lineHintOf(line: LineDraft) {
+    // The API counts the lines as they were saved.
+    const index = saved.lines.findIndex((one) => one.key === line.key);
+    return saved.lines[index]?.amount === line.amount ? warningFor(`items.${index}`) : undefined;
+  }
 
   function submit(confirm: boolean) {
-    const found = confirm ? firstGap(draft) : unreadable(draft);
+    if (save.busy) return;
+    if (conflict) return notice.current?.focus();
+    // As leaving the field would do. Later it would look like a change and hide the message.
+    const tidy = tidied(draft, currency);
+    if (JSON.stringify(tidy) !== JSON.stringify(draft)) work.change(tidy);
+    const found = confirm ? firstGap(tidy) : unreadable(tidy);
     setGap(found);
     setAttempt((count) => count + 1);
     if (found) return;
-    save.mutate(bodyOf(draft, confirm), {
-      onSuccess: (saved) => router.push(quotesPath(eventId, saved.categories[0])),
-    });
+    const body = bodyOf(tidy, confirm);
+    // Left out of a correction that is not about it, so that the API keeps what it has. Empty is
+    // no answer yet, and the API would take it for the workspace's own.
+    if (tidy.currency && (!quote || tidy.currency !== saved.currency)) body.currency = tidy.currency;
+    save.save({ body, again: work.sent });
+    if (!quote) work.markSent();
+  }
+
+  function decide(choice: () => void) {
+    choice();
+    save.clearError();
+    // The pressed button is gone with the question.
+    area.current?.querySelector<HTMLElement>('[data-for="vendor_name"] input')?.focus();
   }
 
   function focused(event: FocusEvent<HTMLElement>) {
@@ -80,151 +154,49 @@ export function QuoteForm({ eventId, quote, documentId, onActive, children }: Qu
     if (field) onActive?.(field);
   }
 
-  const otherCurrency = quote?.problems.find((problem) => problem.code === "other_currency");
+  const toldElsewhere = conflict || quoteOfDocument(refused) || currencyRefused;
   return (
-    <div onFocus={focused} className="clear-of-bar">
-      {otherCurrency && <p className="mb-3"><span className="mark mx-0! font-bold">{otherCurrency.message}</span></p>}
+    <div ref={area} onFocus={focused} className="clear-of-bar">
+      {conflict && (
+        <QuoteConflict
+          ref={notice}
+          linesClash={work.linesClash}
+          onKeep={() => decide(work.keepMine)}
+          onDiscard={() => decide(work.takeSaved)}
+        />
+      )}
       <CheckedForm onSubmit={() => submit(true)} attempt={attempt} serverError={refused}>
-        <Pair name="vendor_name">
-          <TextField
-            label="Vendor"
-            maxLength={200}
-            autoComplete="off"
-            value={draft.vendor_name}
-            error={errorOf("vendor_name")}
-            hint={marked("vendor_name")}
-            onChange={(event) => set({ vendor_name: event.target.value })}
-          />
-        </Pair>
-        <QuoteLines lines={draft.lines} errorOf={errorOf} hintOf={hintOf} onChange={(lines) => set({ lines })} />
-        <Pair name="tax_included">
-          <SelectField
-            label="Tax"
-            options={TAX_CHOICES}
-            value={draft.tax_included}
-            hint={draft.tax_included === "unknown" ? marked("tax_included") : undefined}
-            onChange={(event) => set({ tax_included: event.target.value as TaxIncluded })}
-          />
-        </Pair>
-        {draft.tax_included !== "unknown" && (
-          <Pair name="tax_amount">
-            <AmountField
-              label="Tax amount"
-              {...SMALL_AMOUNT}
-              value={draft.tax_amount}
-              error={errorOf("tax_amount")}
-              hint={draft.tax_included === "no" ? marked("tax_amount") : undefined}
-              onChange={(tax_amount) => set({ tax_amount })}
-            />
-          </Pair>
+        <QuoteFields
+          draft={draft}
+          own={currency}
+          currencyMatters={saved.currency !== currency || warningFor("currency") !== undefined}
+          untouched={!quote && !work.changed && attempt === 0}
+          onChange={change}
+          errorOf={errorOf}
+          hintOf={hintOf}
+          lineHintOf={lineHintOf}
+        />
+        {refused && !toldElsewhere && (
+          <p role="alert" className="font-bold text-late">{messageFor(refused)}</p>
         )}
-        <Pair name="total">
-          <AmountField
-            label="Quote total"
-            {...SMALL_AMOUNT}
-            certainty={draft.total.trim() ? "ink" : "missing"}
-            value={draft.total}
-            error={errorOf("total")}
-            hint={marked("total")}
-            onChange={(total) => set({ total })}
-          />
-        </Pair>
-        <Verdict draft={draft} />
-        <Pair name="deposit">
-          <AmountField
-            label="Deposit"
-            {...SMALL_AMOUNT}
-            value={draft.deposit}
-            error={errorOf("deposit")}
-            hint={marked("deposit")}
-            onChange={(deposit) => set({ deposit })}
-          />
-        </Pair>
-        <Pair name="expires_on">
-          <TextField
-            label="Offer ends"
-            type="date"
-            value={draft.expires_on}
-            error={errorOf("expires_on")}
-            hint={marked("expires_on")}
-            onChange={(event) => set({ expires_on: event.target.value })}
-          />
-        </Pair>
-        <Pair name="terms">
-          <TextArea
-            label="Terms"
-            maxLength={5000}
-            rows={Math.min(8, draft.terms.split("\n").length + 1)}
-            value={draft.terms}
-            onChange={(event) => set({ terms: event.target.value })}
-          />
-        </Pair>
-        <Pair name="notes">
-          <TextArea
-            label="Your notes"
-            maxLength={5000}
-            value={draft.notes}
-            onChange={(event) => set({ notes: event.target.value })}
-          />
-        </Pair>
-        {refused && <p role="alert" className="font-bold text-late">{messageFor(refused)}</p>}
         <div className="sticky bottom-0 z-2 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-t-2 border-ink bg-page px-2 py-3">
-          <Button look="go" type="submit" busy={save.isPending && "Saving"}>
+          <Button look="go" type="submit" busy={save.busy && "Saving"}>
             {confirmed ? "Save changes" : "Confirm quote"}
           </Button>
-          {!confirmed && !save.isPending && (
+          {!confirmed && !save.busy && (
             <Button look="plain" onClick={() => submit(false)}>Finish later</Button>
           )}
           {children}
         </div>
       </CheckedForm>
+      <LeaveDialog leaving={leaving} description="What you typed in this quote will be lost." />
     </div>
   );
 }
 
-const SMALL_AMOUNT = { className: "min-h-target! text-body!" };
-
-/** The label stands beside its field. `name` ties the field to its words in the document. */
-function Pair({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <div
-      data-for={name}
-      className={classNames(
-        "[&>div]:grid [&>div]:grid-cols-[130px_minmax(0,1fr)] [&>div]:items-center [&>div]:gap-x-3",
-        "[&_label]:mb-0! [&_p]:col-start-2 max-review:[&>div]:grid-cols-[96px_minmax(0,1fr)]",
-      )}
-    >
-      {children}
-    </div>
-  );
-}
-
-/** Changes on every key, so a screen reader hears it only when it settles on something new. */
-function Verdict({ draft }: { draft: QuoteDraft }) {
-  const { format } = useMoney();
-  const sum = checkSum(draft);
-  const what = draft.tax_included !== "yes" && draft.tax_amount.trim() ? "Lines and tax" : "Lines";
-  return (
-    <p role="status" className="font-bold">
-      {sum.state === "gap" ? (
-        <span className="mark mx-0!">{sum.count === 1 ? "One line needs" : `${sum.count} lines need`} an amount</span>
-      ) : sum.state === "no-total" ? (
-        <span className="mark mx-0!">Enter the quote total</span>
-      ) : sum.state === "equal" ? (
-        `${what} add up to ${format(sum.amount)}`
-      ) : (
-        <span className="text-late">{what} are {format(sum.amount)} {sum.state} the quote total</span>
-      )}
-    </p>
-  );
-}
-
-function sameLine(one: QuoteDraft["lines"][number] | undefined, other: typeof one): boolean {
-  return one?.key === other?.key && one?.amount === other?.amount;
-}
-
-/** The API names lines "items.0" for our own checks and "body.items.0.amount" for malformed ones. */
-function detailOf(error: unknown, field: string): string | undefined {
-  if (!(error instanceof ApiError)) return undefined;
-  return error.details.find((detail) => detail.field === field || detail.field === `body.${field}`)?.message;
+/** Another quote was made from this document meanwhile. */
+function quoteOfDocument(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== "document_has_quote") return null;
+  const id = error.details.find((detail) => typeof detail.quote_id === "string")?.quote_id;
+  return typeof id === "string" ? id : null;
 }

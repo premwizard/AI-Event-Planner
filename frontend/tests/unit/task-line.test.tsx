@@ -55,6 +55,18 @@ describe("ticking", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Not saved. No reply from the server.");
     expect(await box("Choose a caterer")).not.toBeChecked();
   });
+
+  it("does not say so when the reply was lost, as the tick may be saved", async () => {
+    fakeApi({
+      "GET /events/e1/tasks": list,
+      "PATCH /tasks/Choose a caterer": () => {
+        throw new ApiError(0, "timeout", "It may have been saved.", [], true);
+      },
+    });
+    show();
+    await userEvent.click(await box("Choose a caterer"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^It may have been saved\.$/);
+  });
 });
 
 describe("changing the list", () => {

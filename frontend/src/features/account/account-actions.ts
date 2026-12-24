@@ -17,6 +17,8 @@ async function start(path: string, body: Credentials): Promise<void> {
     method: "POST",
     body,
     anonymous: true,
+    // A second try signs in again, or says that the account exists.
+    repeatable: true,
   });
   saveLogin({ token: login.token, userId: login.user_id, email: login.email });
 }

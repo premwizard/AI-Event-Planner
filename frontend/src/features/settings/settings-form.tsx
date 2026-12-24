@@ -1,9 +1,9 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Button } from "@/components/button";
-import { Dialog } from "@/components/dialog";
+import { CheckedForm } from "@/components/checked-form";
 import { TextField } from "@/components/text-field";
 import { SignOutButton } from "@/features/account/sign-out-button";
 import { apiFetch } from "@/lib/api";
@@ -12,6 +12,7 @@ import { isRedirecting } from "@/lib/query";
 import { useSession } from "@/lib/session";
 import { useWorkspace, workspaceKey, type Workspace } from "@/lib/workspace";
 import { ChargePicker } from "./charge-picker";
+import { LeaveDialog } from "./leave-dialog";
 import { PercentRow } from "./percent-row";
 import {
   BUSINESS_NAME_LIMIT,
@@ -19,6 +20,7 @@ import {
   checkDraft,
   draftFrom,
   isUnsaved,
+  refill,
   SETTINGS_FIELDS,
   type SettingsChanges,
   type SettingsDraft,
@@ -33,18 +35,19 @@ export function SettingsForm() {
   // What the form was filled from. A refresh in the background must not count as an edit.
   const [saved, setSaved] = useState(useWorkspace());
   const [draft, setDraft] = useState(() => draftFrom(saved));
-  const [checked, setChecked] = useState(false);
+  // How often a submit was stopped by the form's own checks.
+  const [attempt, setAttempt] = useState(0);
   const [justSaved, setJustSaved] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
 
   const save = useMutation({
-    mutationFn: (body: SettingsChanges) =>
+    mutationFn: ({ body }: { body: SettingsChanges; sent: SettingsDraft }) =>
       apiFetch<Workspace>("/workspaces/me", { method: "PATCH", body }),
-    onSuccess: (workspace) => {
+    onSuccess: (workspace, { sent }) => {
       queryClient.setQueryData(workspaceKey(userId), workspace);
       // The yearly increase and tax are part of every price that is already loaded.
       void queryClient.invalidateQueries();
       setSaved(workspace);
+      setDraft((current) => refill(current, sent, workspace));
       setJustSaved(true);
     },
   });
@@ -54,7 +57,7 @@ export function SettingsForm() {
   const leaving = useLeaveWarning(unsaved);
 
   function problemWith(field: SettingsField): string | undefined {
-    return (checked ? problems[field] : undefined) ?? fieldMessage(save.error, field);
+    return (attempt > 0 ? problems[field] : undefined) ?? fieldMessage(save.error, field);
   }
 
   function change(next: Partial<SettingsDraft>) {
@@ -64,19 +67,9 @@ export function SettingsForm() {
     if (save.isError) save.reset();
   }
 
-  function focusField(field: SettingsField | undefined) {
-    if (field) form.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
-  }
-
-  useEffect(() => {
-    focusField(SETTINGS_FIELDS.find((field) => fieldMessage(save.error, field)));
-  }, [save.error]);
-
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    setChecked(true);
-    if (!values) return focusField(SETTINGS_FIELDS.find((field) => problems[field]));
-    if (unsaved) save.mutate(changesFrom(saved, values));
+  function handleSubmit() {
+    if (!values) return setAttempt(attempt + 1);
+    if (unsaved) save.mutate({ body: changesFrom(saved, values), sent: draft });
     else setJustSaved(true);
   }
 
@@ -85,7 +78,7 @@ export function SettingsForm() {
 
   return (
     <div className="max-w-[560px]">
-      <form ref={form} noValidate onSubmit={handleSubmit}>
+      <CheckedForm attempt={attempt} serverError={save.error} className="" onSubmit={handleSubmit}>
         <TextField
           label="Business name"
           name="business_name"
@@ -134,24 +127,13 @@ export function SettingsForm() {
           <Button type="submit" look="go" busy={save.isPending && "Saving"}>Save settings</Button>
           <p role="status">{justSaved && !unsaved && "Saved"}</p>
         </div>
-      </form>
+      </CheckedForm>
 
       <div {...LEAVES_PAGE} className="mt-s6 border-t border-rule pt-3">
         <SignOutButton />
       </div>
 
-      <Dialog
-        open={leaving.asking}
-        onOpenChange={(open) => !open && leaving.stay()}
-        title="Leave without saving?"
-        description="Your changes to settings will be lost."
-        actions={
-          <>
-            <Button look="go" onClick={leaving.stay}>Keep editing</Button>
-            <Button look="plain" onClick={leaving.confirm}>Leave</Button>
-          </>
-        }
-      />
+      <LeaveDialog leaving={leaving} description="Your changes to settings will be lost." />
     </div>
   );
 }

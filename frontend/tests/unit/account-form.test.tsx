@@ -36,7 +36,10 @@ describe("signing in", () => {
     await fillIn("correct horse{Enter}");
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith(NEXT));
     const body = { email: "ana@example.test", password: "correct horse" };
-    expect(apiFetch).toHaveBeenCalledWith("/auth/sign-in", { method: "POST", body, anonymous: true });
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/auth/sign-in",
+      expect.objectContaining({ method: "POST", body, anonymous: true }),
+    );
     expect(getLogin()).toMatchObject({ token: "token-ana", userId: "ana" });
   });
 

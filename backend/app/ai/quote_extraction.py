@@ -64,18 +64,28 @@ def _messages(pages: list[PageText]) -> list:
     return [SystemMessage(READ_QUOTE), HumanMessage(f"<{tag}>\n{text}\n</{tag}>")]
 
 
+def _was_cut_off(answer: dict) -> bool:
+    """The parser repairs an answer that stopped halfway, which would silently lose facts."""
+    ending = getattr(answer.get("raw"), "response_metadata", {})
+    reasons = ("normalized_finish_reason", "finish_reason", "stop_reason")
+    return any(str(ending.get(name)).lower() in ("length", "max_tokens") for name in reasons)
+
+
 async def extract_quote(model: BaseChatModel, pages: list[PageText]) -> QuoteReading:
     """Raises AIError when there is no usable answer."""
     if sum(len(page.text) for page in pages) > MAX_CHARACTERS:
         raise AIError(AI_TOO_LONG)
-    reader = model.with_structured_output(QuoteReading)
+    reader = model.with_structured_output(QuoteReading, include_raw=True)
     for _ in range(TRIES):
         try:
             answer = await reader.ainvoke(_messages(pages))
         except (OutputParserException, ValidationError):
-            continue  # Not in the asked shape. A second try often is.
+            continue
         except Exception as error:
             raise explain_failure(error) from error
-        if isinstance(answer, QuoteReading):
-            return answer
+        if _was_cut_off(answer):
+            raise AIError(AI_TOO_LONG)
+        if isinstance(answer["parsed"], QuoteReading):
+            return answer["parsed"]
+        # Not in the asked shape. A second try often is.
     raise AIError(AI_UNREADABLE)

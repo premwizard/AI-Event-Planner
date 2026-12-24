@@ -9,6 +9,13 @@ interface CheckedFormProps {
   attempt: number;
   /** The error of the request itself, or null. The server can object to a field too. */
   serverError?: unknown;
+  /**
+   * For a form that is part of the HTML from the server. Gets what was typed before the scripts
+   * loaded, which React does not notice by itself.
+   */
+  onTypedEarly?: (typed: FormData) => void;
+  /** The space between fields, for a form that is not a plain stack. */
+  className?: string;
   children: ReactNode;
 }
 
@@ -16,7 +23,14 @@ interface CheckedFormProps {
  * Takes the planner to the first field with an error, once that error is on the page. Moving
  * earlier would make a screen reader read the field without it.
  */
-export function CheckedForm({ onSubmit, attempt, serverError, children }: CheckedFormProps) {
+export function CheckedForm({
+  onSubmit,
+  attempt,
+  serverError,
+  onTypedEarly,
+  className = "space-y-4",
+  children,
+}: CheckedFormProps) {
   const form = useRef<HTMLFormElement>(null);
   const spoken = useRef<HTMLParagraphElement>(null);
 
@@ -33,11 +47,19 @@ export function CheckedForm({ onSubmit, attempt, serverError, children }: Checke
     }
   }, [attempt, serverError]);
 
+  const typedEarly = useRef(onTypedEarly);
+  useEffect(() => {
+    if (form.current) typedEarly.current?.(new FormData(form.current));
+  }, []);
+
   return (
     <form
       ref={form}
+      // Never used once the scripts run. Without it, an early submit would put every field,
+      // passwords included, in the address bar.
+      method="post"
       noValidate
-      className="space-y-4"
+      className={className}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();

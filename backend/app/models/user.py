@@ -15,9 +15,6 @@ class User(Base):
     # Saved in lower case, so one address cannot make two accounts.
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(String(300))
-    # Sign-in tries since the last success, which slow down password guessing.
-    failed_tries: Mapped[int] = mapped_column(default=0, server_default="0")
-    last_try_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class LoginSession(Base):

@@ -14,6 +14,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 beforeEach(() => {
   router.push.mockReset();
   router.replace.mockReset();
+  // Unsaved work of one test must not open in the next.
+  sessionStorage.clear();
 });
 
 const button = (name: string | RegExp) => screen.findByRole("button", { name });
@@ -76,9 +78,9 @@ describe("checking a quote", () => {
   });
 
   it("points at doubtful values until they are changed", async () => {
-    review(quoteWith({ problems: [problem("unverified", "total", "Check this"), problem("other_currency", "currency", "This quote is in EUR")] }));
+    review(quoteWith({ currency: "EUR", problems: [problem("unverified", "total", "Check this")] }));
     expect(await screen.findByText("Check this")).toBeInTheDocument();
-    expect(screen.getByText("This quote is in EUR")).toBeInTheDocument();
+    expect(screen.getByText("This quote cannot be chosen until its amounts are in INR.")).toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText("Quote total"));
     await userEvent.type(screen.getByLabelText("Quote total"), "14,50,000");
     expect(screen.queryByText("Check this")).not.toBeInTheDocument();
@@ -105,7 +107,7 @@ describe("checking a quote", () => {
 
   it("asks before removing", async () => {
     const api = review(quoteWith(), { "DELETE /vendor-quotes/q1": undefined });
-    await userEvent.click(await button("Remove"));
+    await userEvent.click(await button("Remove quote"));
     const dialog = await screen.findByRole("dialog", { name: "Remove Green Fork?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(router.push).toHaveBeenCalled());

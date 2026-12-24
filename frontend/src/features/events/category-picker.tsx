@@ -15,7 +15,8 @@ interface CategoryPickerProps {
 
 /** A ruled checklist. What is ticked becomes a line of the price. */
 export function CategoryPicker({ legend, name, chosen, onChange, error }: CategoryPickerProps) {
-  const errorId = useId();
+  const id = useId();
+  const errorId = `${id}-error`;
 
   function toggle(category: Category) {
     // Kept in the usual order, whatever order they were ticked in.
@@ -27,12 +28,14 @@ export function CategoryPicker({ legend, name, chosen, onChange, error }: Catego
     <fieldset aria-describedby={error ? errorId : undefined}>
       <legend className="mb-1 font-bold">{legend}</legend>
       <div className={classNames("grid grid-cols-2 gap-x-6 border-t-2", error ? "border-late" : "border-ink")}>
-        {CATEGORIES.map((category) => (
+        {CATEGORIES.map((category, index) => (
           <label
             key={category}
             className="group flex min-h-[46px] cursor-pointer items-center gap-3 border-b border-rule"
           >
             <input
+              // CheckedForm goes to the first box and finds the error by its id.
+              id={index === 0 ? id : undefined}
               type="checkbox"
               name={name}
               value={category}

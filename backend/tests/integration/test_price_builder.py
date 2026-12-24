@@ -10,6 +10,7 @@ from sqlalchemy import update
 from app.models.enums import Category, EventType, Stage
 from app.models.event import Event
 from app.services import price_builder
+from app.services.chosen_quotes import ChosenVendors
 from app.services.pricing import is_similar_size
 from tests.factories import add_past_event, completion_data, count_queries, create_event
 
@@ -47,6 +48,7 @@ async def test_price_from_past_events(planner_client, session, event):
                 "per_guest": per_guest,
                 "past_amount": amount,
                 "vendors": [],
+                "tax_not_stated": False,
                 "evidence": [
                     {
                         "event_id": str(past.id),
@@ -173,10 +175,10 @@ async def test_put_replaces_the_charge_and_every_override(planner_client, event)
 async def test_no_cost_is_dropped_when_its_category_is_not_needed(
     planner_client, event, monkeypatch
 ):
-    async def selected(session, event):
-        return {Category.DECOR: Decimal("50"), Category.VENUE: Decimal("100")}
+    def selected(quotes):
+        return ChosenVendors({Category.DECOR: Decimal("50"), Category.VENUE: Decimal("100")})
 
-    monkeypatch.setattr(price_builder, "selected_quote_totals", selected)
+    monkeypatch.setattr(price_builder, "add_up", selected)
     overrides = {"other": "7", "photography": "10", "catering": "20"}
     r = await planner_client.put(
         f"/events/{event.id}/price", json=price_data(charge_value="0", overrides=overrides)
@@ -190,11 +192,6 @@ async def test_no_cost_is_dropped_when_its_category_is_not_needed(
         ("other", "override"),
     ]
     assert body["total"] == "187.00"
-
-
-async def test_no_vendor_quotes_are_selected_yet(session, event):
-    saved = await session.get(Event, uuid.UUID(event.id))
-    assert await price_builder.selected_quote_totals(session, saved) == {}
 
 
 @pytest.mark.parametrize(

@@ -47,7 +47,8 @@ export function SetupForm({ next }: { next?: string }) {
 
   const create = useMutation({
     mutationFn: (body: Schemas["WorkspaceCreate"]) =>
-      apiFetch<Workspace>("/workspaces", { method: "POST", body }),
+      // The API allows one workspace each, so a second try cannot make another.
+      apiFetch<Workspace>("/workspaces", { method: "POST", body, repeatable: true }),
     onSuccess: (workspace) => queryClient.setQueryData(workspaceKey(userId), workspace),
     onError: (error) => {
       // Set up a moment ago in another tab. Loading it moves this page on.

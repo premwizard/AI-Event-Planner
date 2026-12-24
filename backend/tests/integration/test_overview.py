@@ -50,6 +50,8 @@ async def test_item_holds_the_event_and_its_summary(planner_client, event):
         (await planner_client.post(f"/events/{event.id}/client-quotes")).raise_for_status()
 
     saved = (await planner_client.get(f"/events/{event.id}")).json()
+    # Only the event's own page asks for costs.
+    del saved["cost_categories"]
     assert await read(planner_client) == [
         saved
         | {

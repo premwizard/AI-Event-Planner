@@ -50,6 +50,7 @@ export function EventRow({ event, today, mostUrgent = false }: EventRowProps) {
         <RunUpMarks
           eventDay={event.event_date}
           taskDays={event.open_task_dates}
+          lateCount={event.late_count}
           today={today}
           booked={booked}
         />

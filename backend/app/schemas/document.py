@@ -24,6 +24,8 @@ class DocumentOut(BaseModel):
     # Also set on a queued document that is waiting for another try.
     failure: DocumentFailure | None
     page_count: int | None
+    # Pages that are pictures with little or no text. What they say was not read.
+    unread_pages: list[int]
     created_at: datetime
     # The quote that was read from it, once there is one.
     quote_id: uuid.UUID | None
@@ -42,6 +44,7 @@ class DocumentOut(BaseModel):
             status=document.status,
             failure=message and DocumentFailure(code=document.failure, message=message),
             page_count=document.page_count,
+            unread_pages=document.unread_pages,
             created_at=document.created_at,
             quote_id=quote_id,
         )

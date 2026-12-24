@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
-import { messageFor } from "@/lib/api-error";
+import { failureText } from "@/lib/api-error";
 
 interface RemoveButtonProps {
+  /** Says what goes, when other things on the page can be removed too. */
+  label?: string;
   title: string;
   description: string;
   pending: boolean;
@@ -14,11 +16,11 @@ interface RemoveButtonProps {
 }
 
 /** Asks once, because the uploaded file goes too and cannot be brought back. */
-export function RemoveButton({ title, description, pending, error, onRemove }: RemoveButtonProps) {
+export function RemoveButton({ label = "Remove", title, description, pending, error, onRemove }: RemoveButtonProps) {
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <Button look="plain" className="ml-auto" onClick={() => setAsking(true)}>Remove</Button>
+      <Button look="plain" className="ml-auto" onClick={() => setAsking(true)}>{label}</Button>
       <Dialog
         open={asking}
         onOpenChange={setAsking}
@@ -31,7 +33,7 @@ export function RemoveButton({ title, description, pending, error, onRemove }: R
           </>
         }
       >
-        {Boolean(error) && <p role="alert" className="font-bold text-late">{messageFor(error)}</p>}
+        {Boolean(error) && <p role="alert" className="font-bold text-late">{failureText("Not removed.", error)}</p>}
       </Dialog>
     </>
   );

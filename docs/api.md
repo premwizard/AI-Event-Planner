@@ -1,449 +1,298 @@
 # API
 
-The interactive reference is at `/docs` on a running API. Ids below are examples.
+The interactive reference is at `/docs` on a running API. Ids and data below are invented; `...` marks cuts.
 
 ## Basics
 
-**Login.** Every endpoint except `/health`, `/ready`, `/auth/sign-up` and `/auth/sign-in` needs
-`Authorization: Bearer <token>`. A missing or bad token gets 401 `invalid_login`.
+- **Login.** Every endpoint except `/health`, `/ready`, `/auth/sign-up` and `/auth/sign-in` needs `Authorization:
+  Bearer <token>`. A missing or bad token gets 401 `invalid_login`.
+- **Workspace.** Create one first; until then other endpoints answer 404 `workspace_required`. You only see your own
+  data; another workspace's row is 404.
+- **Formats.** Bodies are JSON, except CSV and document uploads. Money and rates come back as strings with two
+  decimals; send strings or numbers with at most two. Dates are strictly `YYYY-MM-DD`, years 2000 to 2100. Timestamps
+  are UTC. Unknown fields are refused with 422.
+- **Lists** take `limit` (default 25, maximum 100) and `cursor`, and return `{"items": [...], "next_cursor": "..."}`.
+  `next_cursor` is `null` on the last page.
+- **Request size.** 1 MB. The CSV import allows a 1 MB file, and a document 10 MB, plus 64 KB of upload overhead.
+  Larger requests get 413 `request_too_large`.
+- **Health.** `GET /health` says the process is up, `GET /ready` that it reaches the database: `{"status": "ok"}`.
+- **Every reply** carries `x-request-id`, which also appears in the server log.
+- **`Retry-After`** (seconds) comes with 429 `too_many_tries`, and with 503 `server_busy` from sign-up and sign-in.
+  CORS does not expose it, so a web page on another origin cannot read it.
 
-**Workspace.** Create one first. Until then other endpoints answer 404 `workspace_required`.
-You only ever see your own data; another workspace's row is 404.
-
-**Formats.**
-
-- Bodies are JSON, except the uploads of a CSV file or a document.
-- Money and rates are sent back as strings with two decimals. Send them as strings or numbers,
-  with at most two decimals.
-- Dates are strictly `YYYY-MM-DD`, in the years 2000 to 2100. Numbers and timestamps are refused.
-- Timestamps are UTC.
-- Unknown fields are refused with 422.
-
-**Values.**
-
-| Name | Allowed |
-|---|---|
-| `event_type` | `wedding`, `corporate`, `birthday`, `other` |
-| category | `venue`, `catering`, `photography`, `decor`, `music`, `other` |
-| `stage` | `inquiry`, `quoted`, `booked`, `planning`, `event_week`, `completed`, `cancelled` |
-| `charge_kind` | `markup`, `flat_fee`, `percent_fee` |
-| `tax_included` | `yes`, `no`, `unknown` |
-
-**Lists** take `limit` (default 25, maximum 100) and `cursor`. They return
-`{"items": [...], "next_cursor": "..."}`. Pass `next_cursor` back to get the next page; it is
-`null` on the last one. A damaged cursor is 400 `invalid_cursor`.
-
-**Request size.** At most 1 MB. The CSV import allows a 1 MB file plus 64 KB of upload
-overhead, and a document may be 10 MB. Larger requests get 413 `request_too_large`.
-
-**Every reply** carries `x-request-id`, which also appears in the server log.
+Allowed values: `event_type` is `wedding`, `corporate`, `birthday` or `other`. A category is `venue`, `catering`,
+`photography`, `decor`, `music` or `other`. `stage` is `inquiry`, `quoted`, `booked`, `planning`, `event_week`,
+`completed` or `cancelled`. `charge_kind` is `markup`, `flat_fee` or `percent_fee`. `tax_included` is `yes`, `no` or
+`unknown`.
 
 ## Errors
 
-Every error has this shape:
-
 ```json
-{"error": {"code": "validation_error", "message": "Some values are not valid", "details": [{"field": "body.guest_count", "message": "Input should be greater than 0"}]}}
+{"error": {"code": "validation_error", "message": "Some values are not valid", "details": [{"field": "body.password", "message": "Use at least 8 characters."}]}}
 ```
 
-`message` is safe to show to a user. `details` is often empty.
-
+`message` is safe to show to a user, and `details` is often empty.
 | Status | `code` | Meaning |
 |---|---|---|
-| 400 | `invalid_cursor` | The page cursor is damaged or belongs to another list |
-| 400 | `wrong_credentials` | The email and password do not match |
+| 400 | `invalid_cursor`, `wrong_credentials` | Damaged page cursor; email and password do not match |
 | 401 | `invalid_login` | Token missing, expired or not valid |
 | 404 | `workspace_required` | Create a workspace first |
 | 404 | `event_not_found`, `task_not_found`, `client_quote_not_found`, `document_not_found`, `vendor_quote_not_found` | No such row in your workspace |
-| 404 | `not_found` | No such path |
-| 405 | `method_not_allowed` | The path does not take this method |
-| 409 | `email_taken` | The email already has an account |
-| 409 | `workspace_exists` | You already have a workspace |
+| 404, 405 | `file_missing`, `not_found`, `method_not_allowed` | A document's stored file is gone; no such path or method |
+| 409 | `email_taken`, `workspace_exists` | Already there |
 | 409 | `event_closed` | The event is completed or cancelled |
-| 409 | `use_complete` | Use the complete endpoint to reach `completed` |
-| 409 | `event_not_finished` | The event's date has not come yet, so it cannot be completed |
-| 409 | `past_event_in_use` | The past event has saved client quotes, so it cannot be deleted |
-| 409 | `price_changed` | The price is no longer the `expected_total` that was sent |
-| 409 | `price_incomplete` | A category has no amount; `details` names them |
-| 409 | `price_too_large` | The total does not fit, so it cannot be saved |
-| 409 | `price_unavailable` | The event's stored data cannot be priced |
-| 409 | `quote_not_confirmed` | Only a confirmed vendor quote can be chosen |
-| 409 | `document_not_failed` | Only a document that failed can be tried again |
-| 409 | `document_has_quote` | The document already has a vendor quote |
-| 409 | `too_many_documents`, `too_many_quotes` | An event can have 200 documents and 100 vendor quotes |
-| 413 | `request_too_large` | The request body is over the limit |
-| 413 | `file_too_large` | The CSV file is over 1 MB |
-| 422 | `validation_error` | A value is not valid; `details` names the field |
-| 422 | `invalid_csv` | The CSV was rejected and nothing was imported |
-| 422 | `quote_incomplete` | The vendor quote cannot be confirmed yet; `details` says why |
-| 422 | `empty`, `unsupported_type`, `too_large` | The document was refused and not stored |
-| 429 | `hourly_limit` | Too many documents in the last hour |
-| 429 | `too_many_tries` | Too many wrong passwords; wait a minute |
+| 409 | `use_complete`, `event_not_finished` | Use `/complete`; the event's date has not come yet |
+| 409 | `past_event_in_use` | It has saved client quotes, so it cannot be deleted |
+| 409 | `price_changed`, `price_incomplete`, `price_too_large`, `price_unavailable` | The price cannot be saved |
+| 409 | `quote_not_confirmed`, `currency_differs` | A chosen quote must be confirmed and in the workspace's currency, clearly so |
+| 409 | `quote_changed` | The `version` sent is not the stored one |
+| 409 | `document_has_quote` | `details` is `[{"quote_id": "..."}]` |
+| 409 | `document_not_failed` | Only a failed document can be tried again |
+| 409 | `too_many_documents`, `too_many_quotes` | 200 documents and 100 vendor quotes per event |
+| 413 | `request_too_large`, `file_too_large` | Body over the limit; CSV file over 1 MB |
+| 422 | `validation_error`, `invalid_csv`, `quote_incomplete` | `details` says what is wrong |
+| 422 | `empty`, `unsupported_type`, `old_encoding`, `too_large`, `too_much_text`, `one_file_only` | The upload was refused and not stored |
+| 429 | `hourly_limit` | Too many uploads and retries in this clock hour |
+| 429 | `too_many_tries` | Too many sign-in tries; wait as long as `Retry-After` says |
 | 500 | `internal_error` | Something went wrong; quote the request id |
-| 503 | `server_busy` | No database connection was free; try again |
+| 503 | `server_busy` | No free database connection, a statement took or waited too long, or too many passwords are being checked |
 | 503 | `database_unavailable` | The database cannot be reached |
-
-## Health
-
-| Endpoint | Meaning |
-|---|---|
-| `GET /health` | The process is up |
-| `GET /ready` | It can reach the database |
-
-Both answer:
-
-```json
-{"status": "ok"}
-```
 
 ## Accounts
 
-| Endpoint | Does |
-|---|---|
-| `POST /auth/sign-up` | Create an account and sign in (201) |
-| `POST /auth/sign-in` | Sign in |
-| `POST /auth/sign-out` | End this login (204, no body) |
+`POST /auth/sign-up` (201) creates an account and signs in, `POST /auth/sign-in` signs in, and `POST /auth/sign-out`
+(204) ends this login.
 
-Signing up and in take the same body. A new password needs at least 8 characters.
-
-```json
-{"email": "asha@example.com", "password": "correct horse"}
+```jsonc
+// body of sign-up and sign-in
+{"email": "asha@example.com", "password": "a long invented phrase"}
+// reply
+{"token": "...", "expires_at": "2027-01-23T16:27:25Z", "user_id": "0b0a6c1e-...", "email": "asha@example.com"}
 ```
 
-```json
-{"token": "kX3v...", "expires_at": "2027-01-23T10:00:00Z", "user_id": "0b0a6c1e-6f0a-4a55-9a43-0d6a1c1c7e52", "email": "asha@example.com"}
-```
+A new password needs 8 to 200 characters and must not be a very common one (422, "This password is too common. Choose
+another."). Sign-up says 409 `email_taken` for a known address. Too many sign-ins get 429 `too_many_tries`, for
+unknown addresses too; the limits are in [Architecture](architecture.md#login-and-sign-in-limits).
 
 ## Workspace
 
-| Endpoint | Does |
-|---|---|
-| `POST /workspaces` | Create your workspace (201) |
-| `GET /workspaces/me` | Read it |
-| `PATCH /workspaces/me` | Change any of it except the currency |
+`POST /workspaces` (201) creates yours, `GET /workspaces/me` reads it, and `PATCH /workspaces/me` changes anything but
+the currency. `business_name` and `currency` (three capital letters) are required. Optional: `charge_kind` (default
+`markup`), `charge_value` (20), `yearly_increase` (0), `client_tax_rate` (0). A markup is at most 1000 percent and a
+percent fee at most 100.
 
-`POST /workspaces` needs `business_name` and `currency` (three capital letters). Optional:
-`charge_kind` (default `markup`), `charge_value` (20), `yearly_increase` (0) and
-`client_tax_rate` (0). A markup is at most 1000 percent and a percent fee at most 100.
-
-```json
-{"business_name": "Asha Events", "currency": "INR"}
+```jsonc
+{"business_name": "Lantern Events", "currency": "INR", "yearly_increase": "6", "client_tax_rate": "18"}
+// reply
+{"id": "e4826af6-...", "business_name": "Lantern Events", "currency": "INR", "charge_kind": "markup", "charge_value": "20.00", "yearly_increase": "6.00", "client_tax_rate": "18.00"}
 ```
 
-```json
-{"id": "7e187b03-8eac-4865-8f27-e14a2c417088", "business_name": "Asha Events", "currency": "INR", "charge_kind": "markup", "charge_value": "20.00", "yearly_increase": "0.00", "client_tax_rate": "0.00"}
-```
-
-`PATCH /workspaces/me`, sending only what changes:
-
-```json
-{"yearly_increase": "6", "client_tax_rate": "18"}
-```
-
-The reply is the whole workspace.
-
-## Events
+## Events and tasks
 
 | Endpoint | Does |
 |---|---|
 | `POST /events` | Create an event (201), with the starting tasks |
-| `GET /events` | List, newest first. Optional `stage` filter |
-| `GET /events/overview` | The events screen: each event with its next task |
-| `GET /events/{id}` | Read one |
-| `PATCH /events/{id}` | Change fields of an active event |
-| `POST /events/{id}/stage` | Move to another stage |
-| `POST /events/{id}/complete` | Record what it cost and finish it |
+| `GET /events`, `GET /events/overview?today=2027-02-10` | List, newest first (optional `stage`); each with its next task |
+| `GET /events/{id}`, `PATCH /events/{id}` | Read one; change fields of an active event |
+| `POST /events/{id}/stage`, `/complete` | Move to another stage; record what it cost and finish it |
+| `GET`, `POST /events/{id}/tasks` | List tasks, oldest first; add one (201) |
+| `PATCH`, `DELETE /tasks/{task_id}` | Change `title`, `stage`, `due_date`, `done`; delete (204) |
 
-`POST /events`. All fields are required:
+`POST /events` needs all fields. `PATCH` takes any of them, plus `charge_kind` and `charge_value`.
 
-```json
-{"name": "Meera and Ravi", "client_name": "Meera", "event_type": "wedding", "guest_count": 150, "event_date": "2027-03-20", "needed_categories": ["venue", "catering"]}
+```jsonc
+{"name": "Tara and Dev", "client_name": "Tara", "event_type": "wedding", "guest_count": 150, "event_date": "2027-03-20", "needed_categories": ["venue", "catering"]}
+// reply of GET one, POST, PATCH and complete, and "event" in the stage reply
+{"id": "37dff259-...", "name": "Tara and Dev", ..., "stage": "inquiry", "needed_categories": ["venue", "catering"], "charge_kind": "markup", "charge_value": "20.00", "charged_amount": null, "costs": {}, "created_at": "2026-12-24T16:27:25Z", "cost_categories": ["venue", "catering"]}
 ```
 
-```json
-{"id": "526000a2-1bd2-45c5-990a-c70839e34edd", "name": "Meera and Ravi", "client_name": "Meera", "event_type": "wedding", "guest_count": 150, "event_date": "2027-03-20", "stage": "inquiry", "needed_categories": ["venue", "catering"], "charge_kind": "markup", "charge_value": "20.00", "charged_amount": null, "costs": {}, "created_at": "2026-12-23T22:33:59.904724Z"}
-```
+`cost_categories` is `needed_categories` plus what the chosen vendor quotes cover. Completing asks for a cost for
+each. It changes when a quote is chosen, unchosen, edited or deleted, so load the event again then. Lists do not have
+it.
 
-`PATCH /events/{id}` takes any of the fields above, plus `charge_kind` and `charge_value`:
+**Lists.** `GET /events` includes past events, which have an empty `client_name`. **Overview:** `today` is your date,
+within a day of UTC's. Each item adds `needs_attention`, `next_task` (`id`, `title`, `due_date`, or `null`),
+`open_task_dates`, `late_count` and `latest_quote_total`.
 
-```json
-{"guest_count": 160}
-```
+**Stage.** `{"stage": "quoted"}` replies `{"event": {...}, "unfinished_tasks": 2}`, the count for the stage left.
+`completed` is refused (409 `use_complete`); `cancelled` is allowed.
 
-`GET /events` includes past events too; theirs have an empty `client_name`.
+**Complete.** Not before the event's date (one day early is accepted, for time zones ahead of UTC).
 
-### Overview
-
-`GET /events/overview?today=2027-02-10` takes your own date, because "late" depends on where you
-are. It must be within a day of the date in UTC. `cursor` and `limit` work as in other lists. Each
-item is an event with these fields added:
-
-| Field | Meaning |
-|---|---|
-| `needs_attention` | A task is late or due today, or the event date has passed |
-| `next_task` | `id`, `title` and `due_date`, or `null` |
-| `open_task_dates` | Each day with unfinished work, once, earliest first |
-| `late_count` | Number of late tasks |
-| `latest_quote_total` | What the client was last quoted, or `null` |
-
-### Stage
-
-`completed` is refused here (409 `use_complete`); `cancelled` is allowed.
-
-```json
-{"stage": "quoted"}
-```
-
-The reply holds the event and the number of tasks left unfinished in the stage it came from:
-
-```json
-{"event": {"id": "526000a2-1bd2-45c5-990a-c70839e34edd", "name": "Meera and Ravi", "client_name": "Meera", "event_type": "wedding", "guest_count": 150, "event_date": "2027-03-20", "stage": "quoted", "needed_categories": ["venue", "catering"], "charge_kind": "markup", "charge_value": "20.00", "charged_amount": null, "costs": {}, "created_at": "2026-12-23T22:33:59.904724Z"}, "unfinished_tasks": 2}
-```
-
-### Complete
-
-`costs` must include every category in `needed_categories`. An event cannot be completed before its
-date (409 `event_not_finished`). One day early is accepted, for time zones ahead of UTC.
-
-```json
-{"charged_amount": "200000", "costs": {"venue": "65000", "music": "25000"}}
-```
-
-```json
-{"id": "f219f561-e238-4df3-b93e-c16f45b07f84", "name": "Office party", "client_name": "Acme", "event_type": "corporate", "guest_count": 100, "event_date": "2027-02-05", "stage": "completed", "needed_categories": ["venue", "music"], "charge_kind": "markup", "charge_value": "20.00", "charged_amount": "200000.00", "costs": {"venue": "65000.00", "music": "25000.00"}, "created_at": "2026-12-23T22:34:00.016500Z"}
-```
-
-Leaving a cost out:
-
-```json
+```jsonc
+{"charged_amount": "200000", "costs": {"venue": "65000"}}
+// 422 when a chosen music quote is not covered
 {"error": {"code": "validation_error", "message": "Some values are not valid", "details": [{"field": "body.costs.music", "message": "Enter what this cost"}]}}
 ```
 
-Changing a completed or cancelled event:
-
-```json
-{"error": {"code": "event_closed", "message": "This event is completed and can no longer be changed", "details": []}}
-```
-
-## Tasks
-
-| Endpoint | Does |
-|---|---|
-| `GET /events/{id}/tasks` | List, oldest first |
-| `POST /events/{id}/tasks` | Add one (201) |
-| `PATCH /tasks/{task_id}` | Change `title`, `stage`, `due_date` or `done` |
-| `DELETE /tasks/{task_id}` | Delete (204, no body) |
-
-`title` is required when adding. `stage` defaults to the event's current stage and must be an
-active one. `due_date` may be `null`. `done` must be `true` or `false`.
-
-```json
-{"title": "Book the mehendi artist", "due_date": "2027-02-01"}
-```
-
-```json
-{"id": "86d5b144-85fa-4c00-abd1-51fcb4a66e0b", "event_id": "526000a2-1bd2-45c5-990a-c70839e34edd", "stage": "inquiry", "title": "Book the mehendi artist", "due_date": "2027-02-01", "done": false, "created_at": "2026-12-23T22:33:59.937210Z"}
-```
-
-```json
-{"done": true}
-```
+**Tasks.** `{"title": "Book the mehendi artist", "due_date": "2027-02-01"}`. `title` is required when adding; `stage`
+defaults to the event's and must be an active one; `due_date` may be `null`.
 
 ## Past events
 
-| Endpoint | Does |
-|---|---|
-| `GET /past-events` | List completed events, latest date first |
-| `POST /past-events` | Add one (201) |
-| `PUT /past-events/{id}` | Correct one |
-| `DELETE /past-events/{id}` | Delete one (204, no body) |
-| `POST /past-events/import` | Import a CSV file (201) |
+`GET /past-events` lists completed events, latest date first. `POST /past-events` (201) adds one. `PUT
+/past-events/{id}` replaces every field and sets `needed_categories` to those with a cost. `DELETE /past-events/{id}`
+(204) is refused with saved client quotes (409 `past_event_in_use`).
 
-Completed events made in the app are listed here too. `charged_amount` is optional, `costs`
-needs at least one category, the date cannot be in the future, and unknown fields are refused.
-
-```json
-{"name": "Sharma wedding", "event_type": "wedding", "event_date": "2025-02-10", "guest_count": 120, "charged_amount": "420000", "costs": {"venue": "100000", "catering": "240000"}}
+```jsonc
+{"name": "Rao wedding", "event_type": "wedding", "event_date": "2025-02-10", "guest_count": 120, "charged_amount": "420000", "costs": {"venue": "100000", "catering": "240000"}}
 ```
 
-```json
-{"id": "923e24c7-40cd-4020-aa0c-816aacce3a17", "name": "Sharma wedding", "event_type": "wedding", "guest_count": 120, "event_date": "2025-02-10", "charged_amount": "420000.00", "costs": {"venue": "100000.00", "catering": "240000.00"}}
-```
+`charged_amount` is optional, `costs` needs at least one category, and the date cannot be in the future. The reply
+adds `id` and shows amounts with two decimals.
 
-`PUT` takes the same body as `POST` and replaces everything, so send every field. It also sets
-`needed_categories` to the categories that have a cost. Saved client quotes do not change.
-
-`DELETE` is refused for an event with saved client quotes (409 `past_event_in_use`). Both answer
-404 for an event that is not completed.
-
-### CSV import
-
-Send `multipart/form-data` with one file in a field named `file`:
-
-```sh
-curl -H "Authorization: Bearer $TOKEN" -F "file=@past.csv" http://localhost:8000/past-events/import
-```
-
-The first row must name these columns, separated by commas:
+**CSV import.** `POST /past-events/import` (201). Send one file in a field named `file` (`curl -H "Authorization: Bearer $TOKEN" -F file=@past.csv
+...`):
 
 ```
 name,event_type,event_date,guest_count,charged,venue,catering,photography,decor,music,other
 Annual dinner,corporate,2025-12-05,90,"2,10,000",60000,110000,,,,
 ```
 
-A blank cost means the service was not used, and `charged` may be blank. Amounts with commas
-need quotes. At most 1 MB and 1,000 events, saved as UTF-8.
+A blank cost means the service was not used; `charged` may be blank; amounts with commas need quotes. At most 1 MB and
+1,000 events, in UTF-8. An event you already have (name ignoring capitals, type, date and guests) is skipped. One bad
+row rejects the whole file (up to 50 problems are listed).
 
-```json
-{"imported": 1, "skipped": [], "events": [{"id": "47640576-c3f0-41ce-b3a9-159e7428935d", "name": "Annual dinner", "event_type": "corporate", "guest_count": 90, "event_date": "2025-12-05", "charged_amount": "210000.00", "costs": {"venue": "60000.00", "catering": "110000.00"}}]}
-```
-
-An event you already have is left out and listed in `skipped`, so importing a file twice adds
-nothing. Two events are the same when name (ignoring capitals), type, date and guest count match.
-Costs are not compared:
-
-```json
-{"row": 2, "name": "Annual dinner", "event_date": "2025-12-05"}
-```
-
-One bad row rejects the whole file. Up to 50 problems are listed, with spreadsheet row numbers:
-
-```json
-{"error": {"code": "invalid_csv", "message": "Nothing was imported. Fix the problems listed and upload the file again.", "details": [{"row": 2, "column": "event_date", "message": "Enter a real date as YYYY-MM-DD, for example 2025-02-10."}, {"row": 2, "column": "guest_count", "message": "Guest count must be a whole number above zero."}]}}
+```jsonc
+{"imported": 1, "skipped": [{"row": 3, "name": "Annual dinner", "event_date": "2025-12-05"}], "events": [...]}
+// 422
+{"error": {"code": "invalid_csv", "message": "Nothing was imported. Fix the problems listed and upload the file again.", "details": [{"row": 2, "column": "event_date", "message": "Enter a real date as YYYY-MM-DD, for example 2025-02-10."}]}}
 ```
 
 ## Price and client quotes
 
 | Endpoint | Does |
 |---|---|
-| `GET /events/{id}/price` | The suggested price |
+| `GET /events/{id}/price` | The suggested price, by these [rules](architecture.md#pricing-rules) |
 | `PUT /events/{id}/price` | Set the charge and your own amounts |
-| `POST /events/{id}/price/preview` | The price with a charge and amounts you are trying; saves nothing |
-| `POST /events/{id}/client-quotes` | Save the current price as the next version (201) |
+| `POST /events/{id}/price/preview` | The same body, saving nothing |
+| `POST /events/{id}/client-quotes` | Save the price as the next version (201) |
 | `GET /events/{id}/client-quotes` | List versions, newest first |
-| `GET /client-quotes/{quote_id}` | A saved quote with all its detail |
-| `GET /client-quotes/{quote_id}/print` | What the client may see |
+| `GET /client-quotes/{quote_id}` | A saved quote with all detail, for the planner only |
+| `GET /client-quotes/{quote_id}/print` | What the client may see, [rules](architecture.md#client-quotes) |
 
-The rules and a worked example are in [Architecture](architecture.md#pricing-rules).
-
-`GET /events/{id}/price`, shortened. The fields left out are listed below:
-
-```json
-{"lines": [{"category": "venue", "amount": "134832.00", "low": "112360.00", "high": "159000.00", "basis": "past_events", "match_count": 3, "low_confidence": false}, {"category": "catering", "amount": "337080.00", "low": "333900.00", "high": "370788.00", "basis": "past_events", "match_count": 3, "low_confidence": false}], "cost": "471912.00", "cost_low": "446260.00", "cost_high": "529788.00", "fee": "0.00", "subtotal": "566294.40", "tax": "101932.99", "total": "668227.39", "complete": true, "charge_kind": "markup", "charge_value": "20.00", "similar_events": [{"id": "45fdaa8d-045d-46c5-a934-19c8af8e8af9", "name": "Khan wedding", "guest_count": 180, "year": 2026, "charged_amount": "660000.00"}]}
-```
-
-(`similar_events` lists every match; one is shown.) `basis` is `override`, `selected_quote`,
-`past_events` or `missing`. When a line is missing, its amount and all the totals are `null` and
-`complete` is `false`.
-
-The reply also has:
-
-| Field | Meaning |
-|---|---|
-| `missing` | Categories without an amount |
-| `known_cost`, `known_charge`, `known_total` | The same sums for the priced lines only; `null` when there are none |
-| `lines[].per_guest` | The amount per guest, for catering only |
-| `lines[].evidence` | The past events behind the line: `event_id`, `name`, `guest_count`, `amount` (adjusted) and `per_guest` |
-
-`PUT /events/{id}/price` replaces the charge and all your amounts, so send all three fields.
-Use `"overrides": {}` to go back to suggestions. It replies like `GET`.
-`POST /events/{id}/price/preview` takes the same body.
-
-```json
+```jsonc
+// GET price, one line of three
+{"lines": [{"category": "catering", "amount": "417450.00", "low": "417450.00", "high": "417450.00", "basis": "selected_quote", "match_count": 3, "low_confidence": false, "per_guest": "2783.00", "evidence": [{"event_id": "ae448bbf-...", "name": "Rao wedding", "guest_count": 120, "amount": "337080.00", "per_guest": "2247.20"}], "past_amount": "337080.00", "vendors": ["Green Fork Kitchen", "Harbor Table"], "tax_not_stated": true}], "cost": "592282.00", "cost_low": "569810.00", "cost_high": "616450.00", "fee": "0.00", "subtotal": "710738.40", "tax": "127932.91", "total": "838671.31", "complete": true, "missing": [], "known_cost": "592282.00", "known_charge": "118456.40", "known_total": "838671.31", "charge_kind": "markup", "charge_value": "20.00", "similar_events": [{"id": "da28e2d0-...", "name": "Bose wedding", "guest_count": 180, "year": 2026, "charged_amount": null}]}
+// body of PUT and preview
 {"charge_kind": "percent_fee", "charge_value": "10", "overrides": {"venue": "140000"}}
 ```
 
-`POST /events/{id}/client-quotes` may be sent without a body. To be sure the client is offered the
-price you saw, send it; if the price has changed since, nothing is saved (409 `price_changed`):
+- `basis`: `override` (your own amount), `selected_quote`, `past_events` or `missing`. With a line missing, its amount
+  and the totals are `null` and `complete` is `false`. `missing` names them, and `known_cost`, `known_charge`,
+  `known_total` cover the priced lines only.
+- `per_guest` is for catering. `evidence` lists the past events behind the line, with adjusted amounts. `past_amount`
+  is their median, also when another amount is used.
+- `vendors` names the chosen vendors. `tax_not_stated` is true when the line comes from a chosen quote that gives no
+  amount for tax that may come on top.
 
-```json
-{"expected_total": "619249.84"}
-```
+`PUT` replaces the charge and all your amounts, so send all three fields; `"overrides": {}` returns to suggestions. A
+category you type an amount for joins `needed_categories`. It stays there when the amount is dropped (only an edit of
+the event removes it), so `/complete` then asks for its cost.
 
-The reply, also returned by
-`GET /client-quotes/{quote_id}`, includes vendor costs and is for the planner only:
+`POST .../client-quotes` needs no body. Send `{"expected_total": "619249.84"}` to save only if the price is still that
+(409 `price_changed`).
 
-```json
-{"id": "13e59bfc-51b6-4572-aeb2-fa77a31cf36e", "version": 1, "total": "619249.84", "created_at": "2026-12-23T22:33:59.984507Z", "event_id": "526000a2-1bd2-45c5-990a-c70839e34edd", "snapshot": {"format": 1, "business_name": "Asha Events", "currency": "INR", "client_name": "Meera", "event_name": "Meera and Ravi", "event_type": "wedding", "event_date": "2027-03-20", "guest_count": 150, "charge_kind": "percent_fee", "charge_value": "10.00", "client_tax_rate": "18.00", "yearly_increase": "6.00", "price": {"lines": [{"category": "venue", "amount": "140000.00", "low": "140000.00", "high": "140000.00", "basis": "override", "match_count": 3, "low_confidence": false}, {"category": "catering", "amount": "337080.00", "low": "333900.00", "high": "370788.00", "basis": "past_events", "match_count": 3, "low_confidence": false}], "cost": "477080.00", "cost_low": "473900.00", "cost_high": "510788.00", "fee": "47708.00", "subtotal": "524788.00", "tax": "94461.84", "total": "619249.84"}, "similar_events": [{"id": "45fdaa8d-045d-46c5-a934-19c8af8e8af9", "name": "Khan wedding", "guest_count": 180, "year": 2026, "charged_amount": "660000.00"}]}}
-```
-
-The list returns only the summary:
-
-```json
-{"items": [{"id": "13e59bfc-51b6-4572-aeb2-fa77a31cf36e", "version": 1, "total": "619249.84", "created_at": "2026-12-23T22:33:59.984507Z"}], "next_cursor": null}
-```
-
-The print view has no costs or markup. `planning_fee` is `null` for a markup.
-
-```json
-{"business_name": "Asha Events", "client_name": "Meera", "event_name": "Meera and Ravi", "event_date": "2027-03-20", "guest_count": 150, "currency": "INR", "services": ["venue", "catering"], "planning_fee": "47708.00", "tax": "94461.84", "total": "619249.84", "version": 1, "created_at": "2026-12-23T22:33:59.984507Z"}
-```
-
-Saving while a category has no amount:
-
-```json
+```jsonc
+// reply, also of GET /client-quotes/{id}
+{"id": "e4cd4d92-...", "version": 1, "total": "619249.84", "created_at": "...", "event_id": "57b8dbb5-...", "snapshot": {"format": 1, "business_name": "Lantern Events", "currency": "INR", "client_name": "Tara", ..., "price": {"lines": [...], "cost": "477080.00", "fee": "47708.00", "subtotal": "524788.00", "tax": "94461.84", "total": "619249.84"}, "similar_events": [...]}}
+// print view: no costs or markup; "planning_fee" is null for a markup
+{"business_name": "Lantern Events", "client_name": "Tara", "event_name": "Tara and Dev", "event_date": "2027-03-20", "guest_count": 150, "currency": "INR", "services": ["venue", "catering"], "planning_fee": "47708.00", "tax": "94461.84", "total": "619249.84", "version": 1, "created_at": "..."}
+// saving with an amount missing
 {"error": {"code": "price_incomplete", "message": "Enter an amount for every category before saving a quote", "details": [{"field": "music", "message": "Enter an amount"}]}}
 ```
 
 ## Documents
 
-| Endpoint | What it does |
+| Endpoint | Does |
 |---|---|
-| `POST /events/{id}/documents` | Upload a PDF or text file and start reading it (202) |
+| `POST /events/{id}/documents` | Upload a PDF or text file and queue the reading (202) |
 | `GET /events/{id}/documents` | List, newest first |
-| `GET /documents/{id}` | Its status, and its `quote_id` once there is a quote |
-| `GET /documents/{id}/pages` | The text of each page |
-| `GET /documents/{id}/file` | The original file |
+| `GET /documents/{id}` | Status, and `quote_id` once there is a quote |
+| `GET /documents/{id}/pages`, `/file` | `[{"number": 1, "text": "..."}]`; the original file |
 | `POST /documents/{id}/retry` | Read a failed document again (202) |
-| `DELETE /documents/{id}` | Delete it (204) |
-
-Upload as a form with the fields `file` and `kind`. Send pasted text as a small text file.
+| `DELETE /documents/{id}` | Delete (204). A draft quote goes too; a confirmed one stays |
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" -F file=@quote.pdf -F kind=quote \
   http://localhost:8000/events/$EVENT/documents
 ```
 
-The reply comes at once, and a [worker](setup.md#worker) does the reading. Ask for the document again
-every few seconds until `status` is `ready` or `failed`. It goes from `queued` to `reading` first.
-`failure` has a `code` and a `message` for the planner. It is also set on a queued document that is
-waiting because the AI service is busy.
+`kind` is `quote` (default), `contract` or `note`; only quotes are read with AI. Send pasted text as a text file. Poll
+the document until `status` is `ready` or `failed` (it goes through `queued` and `reading`); a
+[worker](setup.md#worker) does the work.
+
+```jsonc
+{"id": "e82c3379-...", "event_id": "5a3f441d-...", "kind": "quote", "filename": "marigold.pdf", "content_type": "application/pdf", "size": 2538, "status": "ready", "failure": null, "page_count": 2, "unread_pages": [2], "created_at": "2026-12-24T16:27:36Z", "quote_id": "6017bf8b-..."}
+```
+
+- `unread_pages` are pages that are pictures with little or no text. What they say was not read.
+- Uploading the same file again returns the earlier document. A failed one is queued again.
+- A refused file still counts towards the hourly limit.
+- `failure` is `{"code", "message"}`, also on a `queued` document waiting because the AI service is busy. Codes:
+  `empty`, `unsupported_type`, `old_encoding`, `too_large`, `too_many_pages`, `too_much_text`, `too_slow`,
+  `too_complex`, `encrypted`, `damaged`, `image_only`, `ai_busy`, `ai_not_set_up`, `ai_refused`, `ai_unreadable`,
+  `ai_too_long`, `file_missing`, `interrupted`.
 
 ## Vendor quotes
 
-| Endpoint | What it does |
+| Endpoint | Does |
 |---|---|
-| `GET /events/{id}/vendor-quotes` | List, newest first, without the lines |
+| `GET /events/{id}/vendor-quotes` | List, newest first, without lines |
 | `POST /events/{id}/vendor-quotes` | Add one by hand (201) |
-| `GET /vendor-quotes/{id}` | One quote with its lines, sources and problems |
-| `PUT /vendor-quotes/{id}` | Replace everything, and optionally confirm it |
-| `DELETE /vendor-quotes/{id}` | Delete it (204) |
-| `PUT /vendor-quotes/{id}/selected` | Choose it for the event's price, or not |
+| `GET`, `PUT /vendor-quotes/{id}` | One quote with lines, sources and problems; replace it, optionally confirm |
+| `DELETE /vendor-quotes/{id}` | Delete it and its document (204) |
+| `PUT /vendor-quotes/{id}/selected` | `{"selected": true}` chooses it for the price |
 | `GET /events/{id}/quote-comparison?category=catering` | Compare the confirmed quotes |
 
-A quote is a `draft` until it is saved with `"confirm": true`:
-
-```json
-{"vendor_name": "Green Fork Kitchen", "total": "219450.00", "tax_included": "no", "tax_amount": "10450.00", "deposit": "109725.00", "expires_on": "2026-12-28", "terms": "", "notes": "", "items": [{"category": "catering", "service": "food", "description": "Seasonal dinner, two courses", "amount": "209000.00"}], "confirm": true}
+```jsonc
+// POST body. "confirm": true makes it confirmed; otherwise it is a draft.
+{"vendor_name": "Green Fork Kitchen", "total": "219450.00", "tax_included": "no", "tax_amount": "10450.00", "deposit": "109725.00", "expires_on": "2027-01-15", "currency": "INR", "terms": "", "notes": "", "items": [{"category": "catering", "service": "food", "description": "Seasonal dinner", "amount": "209000.00"}], "confirm": true, "request_id": "0b5e6a0e-6f0c-4f0e-9d0e-0d8f1b1f2a10"}
+// reply
+{"id": "9c7b6846-...", "event_id": "37dff259-...", "document_id": null, "vendor_name": "Green Fork Kitchen", "status": "confirmed", "selected": false, "total": "219450.00", "expires_on": "2027-01-15", "created_at": "...", "categories": ["catering"], "tax_included": "no", "tax_amount": "10450.00", "deposit": "109725.00", "currency": "INR", "version": 1, "terms": "", "notes": "", "items": [{"id": "2e5f8f2e-...", "category": "catering", "service": "food", "description": "Seasonal dinner", "amount": "209000.00", "source": null}], "sources": {}, "problems": [], "difference": "0.00"}
 ```
 
-- An item may keep its `id`, so that its place in the document is kept. A discount is an amount below
-  zero.
-- `service` must belong to the category. The interactive reference lists them all.
-- To type in a document that could not be read, send its `document_id` with the `POST`.
+- `request_id` (optional uuid, made by the client): the same id again returns the quote already saved, with 201, also
+  after the event was closed. The first body wins. Ids are per workspace.
+- `document_id` (optional, `POST` only): type in a quote beside a document that could not be read.
+- `currency`: three capital letters. Empty or `null` means the workspace's. A `PUT` that leaves it out keeps the
+  stored one. Nothing is converted. A document may name a currency unclearly (a bare `$`): the quote then has an
+  `other_currency` warning and cannot be chosen until a `PUT` sends `currency`. Its own `currency` shows the
+  workspace's meanwhile, and the comparison shows `null`.
+- `version` goes up with every `PUT`, not when choosing. Send it back on `PUT` to get 409 `quote_changed` instead of
+  overwriting another change; without it the last save wins.
+- An item's `id` keeps its place in the document. A discount is an amount below zero. `service` must belong to the
+  category (see `/docs`).
+- A confirmed quote stays confirmed, and every later save must still be free of blocking problems.
 
-`problems` lists what is wrong, each with `code`, `field`, `message` and `blocking`. A blocking one,
-such as a line without a category or lines that do not add up to the total, must be solved first.
-`difference` is the lines and tax minus the total. Amounts are never corrected silently.
+`problems` entries have `code`, `field`, `message`, `blocking`. Blocking: `no_vendor`, `no_items`, `no_amount`,
+`no_category`, `no_total`, `total_differs`, `negative_category`. Warnings: `tax_not_stated`, `tax_amount_missing`,
+`deposit_above_total`, `expired`, `other_currency`, `unverified`. `difference` is lines and tax minus the total.
 
-`sources` and each item's `source` give the page and words an amount came from. `verified` is `true`
-only when the server found those words, with that amount, in the document.
+`sources` and each item's `source` hold `page`, `words` and `verified`. See [what is
+verified](architecture.md#what-is-verified).
 
-Choosing takes `{"selected": true}`. Several vendors may be chosen for one category, and their amounts
-are added. The price then has the basis `selected_quote` and names them in `lines[].vendors`. A typed
-amount still wins.
+```jsonc
+// 422 on confirming
+{"error": {"code": "quote_incomplete", "message": "This quote is not ready to confirm", "details": [{"field": "total", "message": "The lines are 100.00 under the quote total"}]}}
+// 409 on choosing a quote in another currency
+{"error": {"code": "currency_differs", "message": "This quote is in USD, and your prices are in INR", "details": []}}
+// 409 on PUT with an old version
+{"error": {"code": "quote_changed", "message": "This quote was changed somewhere else. Load it again before you change it", "details": []}}
+// 409 on POST for a document that has a quote
+{"error": {"code": "document_has_quote", "message": "This document already has a quote", "details": [{"quote_id": "bab47610-..."}]}}
+```
 
-In the comparison `category_amount` is the category's part of the quote with its share of the tax,
-`past_difference` is that against the middle of similar past events, and `paid_twice` names services
-that more than one chosen vendor would be paid for. `drafts` counts quotes left out because nobody has
-checked them.
+**Choosing** needs a confirmed quote in the workspace's currency. Several vendors may be chosen for one category and
+their amounts are added. A typed amount still wins. The reply is the full quote plus `paid_twice` and `may_overlap`
+over all its categories.
+
+```jsonc
+// comparison, shortened
+{"category": "catering", "guest_count": 150, "services": ["food", "other"], "past_amount": "337080.00", "past_per_guest": "2247.20", "past_count": 3, "quotes": [{"id": "9c7b6846-...", "vendor_name": "Green Fork Kitchen", "selected": true, "currency": "INR", "total": "219450.00", "category_amount": "219450.00", "per_guest": "1463.00", "past_difference": "-117630.00", "tax_included": "no", "tax_amount": "10450.00", "deposit": "109725.00", "deposit_percent": 50, "expires_on": "2027-01-15", "days_left": 22, "terms": "", "services": {"food": "209000.00"}}], "paid_twice": [], "may_overlap": ["food", "other"], "drafts": 0}
+```
+
+`category_amount` is the category's part of the quote with its share of tax. `past_difference` is that minus the
+median of past events, `null` without any or for another currency. `paid_twice` names services that more than one
+chosen vendor is paid for; `may_overlap` is the softer warning when another chosen vendor has an `other` line.
+`drafts` counts quotes left out as unchecked.

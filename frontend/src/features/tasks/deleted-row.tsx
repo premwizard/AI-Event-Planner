@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/button";
-import { messageFor } from "@/lib/api-error";
+import { failureText } from "@/lib/api-error";
 import { isRedirecting } from "@/lib/query";
 import { lineLook } from "./line";
 import type { Task } from "./task-list";
@@ -36,7 +36,7 @@ export function DeletedRow({ task, behind, onRestored }: DeletedRowProps) {
           </Button>
         </div>
         {restore.isError && !isRedirecting(restore.error) && (
-          <p role="alert" className="pb-2 font-bold text-late">Not restored. {messageFor(restore.error)}</p>
+          <p role="alert" className="pb-2 font-bold text-late">{failureText("Not restored.", restore.error)}</p>
         )}
       </div>
     </li>

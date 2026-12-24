@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { ACTION_LOOKS } from "@/components/action-look";
-import { messageFor } from "@/lib/api-error";
+import { failureText } from "@/lib/api-error";
 import { ACTIVE_STAGES, STAGE_NAMES, type Stage } from "@/lib/event-names";
 import { isRedirecting } from "@/lib/query";
 import { useMoveStage, type EventRecord } from "./event-api";
@@ -54,7 +54,7 @@ export function StageActions({ event, canComplete, completeIsMain }: StageAction
   }
 
   const failure = move.isError && !isRedirecting(move.error) && (
-    <p role="alert" className="font-bold text-late">Not changed. {messageFor(move.error)}</p>
+    <p role="alert" className="font-bold text-late">{failureText("Not changed.", move.error)}</p>
   );
 
   if (question?.kind === "open-tasks") {

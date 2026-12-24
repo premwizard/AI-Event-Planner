@@ -1,5 +1,8 @@
 """Stands in for the AI service. Tests decide what it answers, and nothing leaves the machine."""
 
+from langchain_core.exceptions import OutputParserException
+from langchain_core.messages import AIMessage
+
 from app.ai.quote_extraction import QuoteReading
 
 QUOTE_TEXT = """Green Fork Kitchen                      18 December 2026
@@ -50,18 +53,31 @@ def reading(**changes) -> QuoteReading:
 
 
 class FakeModel:
-    """Gives its answers one after the other, and repeats the last. An exception is raised."""
+    """Gives its answers one after the other, and repeats the last. An exception is raised.
 
-    def __init__(self, *answers):
+    `ending` is what the service says about how the answer ended.
+    """
+
+    def __init__(self, *answers, ending=None):
         self.answers = list(answers) or [reading()]
+        self.ending = ending or {"finish_reason": "STOP", "normalized_finish_reason": "stop"}
         self.prompts: list = []
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema, *, include_raw=False):
+        self.include_raw = include_raw
         return self
 
     async def ainvoke(self, messages):
         self.prompts.append(messages)
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
-        if isinstance(answer, Exception):
+        # With the raw answer asked for, LangChain returns a parsing error instead of raising it.
+        unreadable = isinstance(answer, OutputParserException)
+        if isinstance(answer, Exception) and not (unreadable and self.include_raw):
             raise answer
-        return answer
+        if not self.include_raw:
+            return answer
+        return {
+            "raw": AIMessage("", response_metadata=self.ending),
+            "parsed": None if unreadable else answer,
+            "parsing_error": answer if unreadable else None,
+        }

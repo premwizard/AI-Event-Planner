@@ -62,6 +62,10 @@ export async function addEvent(page: Page, date: string): Promise<void> {
 }
 
 export async function noSidewaysScroll(page: Page): Promise<void> {
-  const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  // Not innerWidth, which grows with a page that is too wide on a phone.
+  const extra = await page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return scrollWidth - clientWidth;
+  });
   expect(extra, `${page.url()} is ${extra}px too wide`).toBeLessThanOrEqual(0);
 }

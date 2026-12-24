@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     # Postgres treats zero as "no limit", which would defeat the purpose.
     statement_timeout_ms: int = Field(5000, gt=0)
 
-    # Uploaded files. Outside the source tree, so they cannot end up in git.
+    # Uploaded files. Outside the source tree, so they cannot end up in git. A full path, because
+    # the API and the worker may start in different folders.
     storage_folder: Path = Path.home() / ".event-planner" / "files"
     uploads_per_hour: int = Field(20, ge=1)
 
@@ -44,6 +45,16 @@ class Settings(BaseSettings):
         if url.startswith("postgresql://"):
             return url.replace("postgresql://", "postgresql+psycopg://", 1)
         return url
+
+    @field_validator("storage_folder")
+    @classmethod
+    def use_a_full_path(cls, folder: Path) -> Path:
+        if folder.parts[:1] == ("~",):
+            folder = Path.home().joinpath(*folder.parts[1:])
+        # An empty value arrives as the current folder, so this refuses it too.
+        if not folder.is_absolute():
+            raise ValueError("write the full path of the folder, or start it with ~/")
+        return folder
 
     @field_validator("cors_origins", mode="before")
     @classmethod

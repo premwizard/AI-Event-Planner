@@ -6,7 +6,8 @@ from sqlalchemy import func, select, update
 from app.core import passwords
 from app.models.base import utc_now
 from app.models.user import LoginSession, User
-from app.services.accounts import MAX_TRIES, set_password
+from app.services import accounts
+from app.services.accounts import set_password
 from tests.conftest import bearer, client_for, log_in
 
 ANA = {"email": "ana@example.test", "password": "correct horse"}
@@ -68,6 +69,9 @@ async def test_an_email_has_one_account(client, ana):
         ({"email": "ana"}, "email", "Enter a valid email address."),
         ({"email": "a\u0000b@example.test"}, "email", "Enter a valid email address."),
         ({"password": "a" * 201}, "password", None),
+        ({"password": "PassWord123"}, "password", "This password is too common. Choose another."),
+        # Each of these letters becomes two in lower case, which is what gets saved.
+        ({"email": "\u0130" * 240 + "@x.test"}, "email", None),
     ],
 )
 async def test_bad_sign_up_is_422(client, change, field, message):
@@ -76,27 +80,6 @@ async def test_bad_sign_up_is_422(client, change, field, message):
     [detail] = reply.json()["error"]["details"]
     assert detail["field"] == f"body.{field}"
     assert message is None or detail["message"] == message
-
-
-async def test_guessing_is_slowed_down(client, ana, session):
-    wrong = ANA | {"password": "wrong horse"}
-    for _ in range(MAX_TRIES):
-        assert (await client.post("/auth/sign-in", json=wrong)).status_code == 400
-    # Now even the right password has to wait.
-    reply = await client.post("/auth/sign-in", json=ANA)
-    assert (reply.status_code, reply.json()["error"]["code"]) == (429, "too_many_tries")
-
-    earlier = utc_now() - timedelta(minutes=2)
-    await session.execute(update(User).values(last_try_at=earlier))
-    await session.commit()
-    assert (await client.post("/auth/sign-in", json=ANA)).status_code == 200
-
-
-async def test_success_clears_earlier_mistakes(client, ana):
-    for _ in range(2):
-        for _ in range(MAX_TRIES - 1):
-            await client.post("/auth/sign-in", json=ANA | {"password": "wrong horse"})
-        assert (await client.post("/auth/sign-in", json=ANA)).status_code == 200
 
 
 async def test_signing_out_ends_only_this_login(client, ana):
@@ -144,3 +127,28 @@ async def test_expired_logins_are_cleared_at_the_next_sign_in(client, ana, sessi
     await session.commit()
     await client.post("/auth/sign-in", json=ANA)
     assert await session.scalar(select(func.count()).select_from(LoginSession)) == 1
+
+
+async def test_both_ways_to_write_an_accent_are_the_same(client):
+    one = {"email": "jos\u00e9@example.test", "password": "caf\u00e9 au lait"}
+    other = {"email": "jose\u0301@example.test", "password": "cafe\u0301 au lait"}
+    assert (await client.post("/auth/sign-up", json=one)).status_code == 201
+    assert (await client.post("/auth/sign-up", json=other)).status_code == 409
+    assert (await client.post("/auth/sign-in", json=other)).status_code == 200
+
+
+async def test_a_sign_in_under_way_does_not_survive_a_new_password(
+    client, ana, session, monkeypatch
+):
+    check = accounts.password_matches
+
+    async def slow_check(*args):
+        """The old password is found right, and only then does the account get a new one."""
+        right = await check(*args)
+        assert await set_password(session, ANA["email"], "battery staple")
+        return right
+
+    monkeypatch.setattr(accounts, "password_matches", slow_check)
+    reply = await client.post("/auth/sign-in", json=ANA)
+    assert (reply.status_code, reply.json()["error"]["code"]) == (400, "wrong_credentials")
+    assert await session.scalar(select(func.count()).select_from(LoginSession)) == 0

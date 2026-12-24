@@ -3,23 +3,33 @@
 import uuid
 
 from sqlalchemy import func, select, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.pagination import decode_cursor, encode_cursor, read_page
 from app.jobs.queue import enqueue_file_deletion
 from app.models.document import Document
-from app.models.enums import DocumentKind, DocumentStatus, QuoteStatus
+from app.models.enums import DocumentKind, DocumentStatus, QuoteStatus, Service
 from app.models.vendor_quote import VendorQuote, VendorQuoteItem
 from app.models.workspace import Workspace
 from app.schemas.fields import utc_today
-from app.schemas.vendor_quote import VendorQuoteCreate, VendorQuoteIn, VendorQuoteItemIn
+from app.schemas.vendor_quote import (
+    VendorQuoteCreate,
+    VendorQuoteFields,
+    VendorQuoteIn,
+    VendorQuoteItemIn,
+)
+from app.services.chosen_quotes import Overlap, find_overlap
 from app.services.documents import lock_document
 from app.services.events import get_event
-from app.services.quote_checks import QuoteProblem, check_quote
+from app.services.price_builder import selected_quotes
+from app.services.quote_checks import QuoteProblem, check_quote, currency_problem
+from app.services.stages import check_active
 from app.services.tasks import open_event
 
 MAX_QUOTES = 100
+REQUEST_CONSTRAINT = "uq_vendor_quotes_workspace_id_request_id"
 # The fields that are copied as they are, and that a source can belong to.
 FIELDS = (
     "vendor_name",
@@ -28,6 +38,7 @@ FIELDS = (
     "tax_amount",
     "deposit",
     "expires_on",
+    "currency",
     "terms",
     "notes",
 )
@@ -102,16 +113,31 @@ def _change_items(quote: VendorQuote, items: list[VendorQuoteItemIn]) -> None:
     quote.items = after
 
 
-def _change(quote: VendorQuote, data: VendorQuoteIn, workspace: Workspace) -> None:
-    sources = dict(quote.sources)
+def _check_currency(quote: VendorQuote, workspace: Workspace) -> None:
+    """Nothing is converted, so another currency must never enter the price."""
+    if message := currency_problem(quote, workspace.currency):
+        raise AppError(409, "currency_differs", message)
+
+
+def _change(quote: VendorQuote, data: VendorQuoteFields, workspace: Workspace) -> None:
+    sources, currency_changed = dict(quote.sources), False
     for name in FIELDS:
+        if name == "currency" and name not in data.model_fields_set:
+            # An older caller does not know the field, and must not remove a warning unseen.
+            continue
+        if name == "currency" and quote.currency is None:
+            # Naming a currency, also the workspace's own, answers what was unclear.
+            sources.pop(name, None)
         value = getattr(data, name)
         if getattr(quote, name) != value:
             setattr(quote, name, value)
             # What was read there no longer explains the value.
             if name in sources and not sources[name]["verified"]:
                 del sources[name]
+            currency_changed |= name == "currency"
     quote.sources = sources
+    if currency_changed and quote.selected:
+        _check_currency(quote, workspace)
     _change_items(quote, data.items)
     # A confirmed quote may be in the price already, so it must stay correct.
     if data.confirm or quote.status == QuoteStatus.CONFIRMED:
@@ -127,7 +153,11 @@ async def create_quote(
     session: AsyncSession, workspace: Workspace, event_id: uuid.UUID, data: VendorQuoteCreate
 ) -> VendorQuote:
     """A quote typed in by hand, alone or beside a document."""
-    await open_event(session, workspace.id, event_id)
+    # Locked, so the same request sent twice waits here and then finds the first one's quote.
+    event = await get_event(session, workspace.id, event_id, lock=True)
+    if saved := await _saved_before(session, workspace.id, data.request_id):
+        return saved
+    check_active(event.stage)
     mine = (VendorQuote.workspace_id == workspace.id, VendorQuote.event_id == event_id)
     count = select(func.count()).select_from(VendorQuote).where(*mine)
     if await session.scalar(count) >= MAX_QUOTES:
@@ -139,15 +169,35 @@ async def create_quote(
         workspace_id=workspace.id,
         event_id=event_id,
         document_id=data.document_id,
+        request_id=data.request_id,
+        version=1,
         status=QuoteStatus.DRAFT,
         selected=False,
         sources={},
         items=[],
     )
     _change(quote, data, workspace)
-    session.add(quote)
+    try:
+        async with session.begin_nested():
+            session.add(quote)
+    except IntegrityError as error:
+        if error.orig.diag.constraint_name != REQUEST_CONSTRAINT:
+            raise
+        # The same id was used for two events at once, and the other one was first.
+        return await _saved_before(session, workspace.id, data.request_id)
     await session.commit()
     return quote
+
+
+async def _saved_before(
+    session: AsyncSession, workspace_id: uuid.UUID, request_id: uuid.UUID | None
+) -> VendorQuote | None:
+    if request_id is None:
+        return None
+    query = select(VendorQuote).where(
+        VendorQuote.workspace_id == workspace_id, VendorQuote.request_id == request_id
+    )
+    return await session.scalar(query)
 
 
 async def _take_document(
@@ -158,8 +208,9 @@ async def _take_document(
     if document.event_id != event_id or document.kind != DocumentKind.QUOTE:
         raise AppError(404, "document_not_found", "Document not found")
     taken = select(VendorQuote.id).where(VendorQuote.document_id == document_id)
-    if await session.scalar(taken):
-        raise AppError(409, "document_has_quote", "This document already has a quote")
+    if quote_id := await session.scalar(taken):
+        message = "This document already has a quote"
+        raise AppError(409, "document_has_quote", message, [{"quote_id": quote_id}])
     document.status, document.failure = DocumentStatus.READY, None
 
 
@@ -167,23 +218,44 @@ async def update_quote(
     session: AsyncSession, workspace: Workspace, quote_id: uuid.UUID, data: VendorQuoteIn
 ) -> VendorQuote:
     quote = await _open_quote(session, workspace.id, quote_id)
+    if data.version is not None and data.version != quote.version:
+        message = "This quote was changed somewhere else. Load it again before you change it"
+        raise AppError(409, "quote_changed", message)
     # No half-changed quote is ever sent to the database while it is being checked.
     with session.no_autoflush:
         _change(quote, data, workspace)
+        quote.version += 1
     await session.commit()
     return quote
 
 
 async def select_quote(
     session: AsyncSession, workspace: Workspace, quote_id: uuid.UUID, selected: bool
-) -> VendorQuote:
+) -> tuple[VendorQuote, Overlap]:
     """Choosing changes the event's live price. Saved client quotes stay as they were."""
     quote = await _open_quote(session, workspace.id, quote_id)
     if selected and quote.status != QuoteStatus.CONFIRMED:
         raise AppError(409, "quote_not_confirmed", "Check and confirm this quote first")
+    if selected:
+        _check_currency(quote, workspace)
     quote.selected = selected
+    # Sends the choice to the database first, so that this quote is among them.
+    chosen = await selected_quotes(session, workspace.id, quote.event_id)
+    overlap = _overlap_of(quote, chosen)
     await session.commit()
-    return quote
+    return quote, overlap
+
+
+def _overlap_of(quote: VendorQuote, chosen: list[VendorQuote]) -> Overlap:
+    """The comparison's warnings for every category of this quote, in one list each."""
+    categories = {item.category for item in quote.items}
+    found = [find_overlap(chosen, category) for category in categories]
+    twice = {service for overlap in found for service in overlap.paid_twice}
+    maybe = {service for overlap in found for service in overlap.may_overlap}
+    return Overlap(
+        paid_twice=[service for service in Service if service in twice],
+        may_overlap=[service for service in Service if service in maybe],
+    )
 
 
 async def delete_quote(session: AsyncSession, workspace_id: uuid.UUID, quote_id: uuid.UUID) -> None:

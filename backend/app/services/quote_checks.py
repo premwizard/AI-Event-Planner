@@ -67,18 +67,47 @@ def _total_problems(quote: VendorQuote) -> list[QuoteProblem]:
     return []
 
 
+def currency_unclear(quote: VendorQuote) -> bool:
+    """Something was read, such as "$", that does not name one currency."""
+    return quote.currency is None and "currency" in quote.sources
+
+
+def currency_problem(quote: VendorQuote, currency: str) -> str | None:
+    """Why the amounts cannot be taken as the workspace's currency. A chosen quote has none."""
+    if currency_unclear(quote):
+        # A question until the planner answers it, also after confirming, because the amounts
+        # could be in any currency.
+        return "The quote's currency is not clear. Choose the currency its prices are in"
+    if quote.currency is not None and quote.currency != currency:
+        return f"This quote is in {quote.currency}, and your prices are in {currency}"
+    # A quote that names no currency is taken to be in the workspace's own.
+    return None
+
+
+def _tax_unsure(quote: VendorQuote) -> bool:
+    """Tax is said to be included, but the quote's words do not clearly say so."""
+    source = quote.sources.get("tax_included")
+    checked = quote.status == QuoteStatus.CONFIRMED or source is None or source["verified"]
+    return quote.tax_included == TaxIncluded.YES and not checked
+
+
 def _warnings(quote: VendorQuote, today: date, currency: str) -> list[QuoteProblem]:
     found = []
-    if quote.tax_included == TaxIncluded.UNKNOWN and quote.tax_amount is None:
+    if _tax_unsure(quote):
+        message = "Check this. The quote does not clearly say that tax is included"
+        found.append(QuoteProblem("tax_not_stated", "tax_included", message, False))
+    elif quote.tax_included == TaxIncluded.UNKNOWN and quote.tax_amount is None:
         message = "The quote does not say whether tax is included"
         found.append(QuoteProblem("tax_not_stated", "tax_included", message, False))
     elif quote.tax_included == TaxIncluded.NO and quote.tax_amount is None:
         message = "Tax is added later, and the quote does not say how much"
         found.append(QuoteProblem("tax_amount_missing", "tax_amount", message, False))
+    if quote.deposit is not None and quote.total is not None and quote.deposit > quote.total:
+        message = "The deposit is more than the quote total"
+        found.append(QuoteProblem("deposit_above_total", "deposit", message, False))
     if quote.expires_on and quote.expires_on < today:
         found.append(QuoteProblem("expired", "expires_on", "This offer has ended", False))
-    if quote.currency and quote.currency != currency:
-        message = f"This quote is in {quote.currency}, and your prices are in {currency}"
+    if message := currency_problem(quote, currency):
         found.append(QuoteProblem("other_currency", "currency", message, False))
     return found
 
@@ -87,7 +116,11 @@ def _unverified(quote: VendorQuote) -> list[QuoteProblem]:
     # Confirming means that the planner has checked these.
     if quote.status == QuoteStatus.CONFIRMED:
         return []
-    fields = [name for name, source in quote.sources.items() if not source["verified"]]
+    # An unsure tax claim and an unclear currency have their own warnings already.
+    told = {"tax_included"} if _tax_unsure(quote) else set()
+    if quote.currency is None:
+        told.add("currency")
+    fields = [n for n, source in quote.sources.items() if not source["verified"] and n not in told]
     fields += [
         f"items.{number}"
         for number, item in enumerate(quote.items)

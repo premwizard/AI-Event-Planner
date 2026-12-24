@@ -61,7 +61,7 @@ export function TaskEditor({ task, onSaved, onClose, onDeleted }: TaskEditorProp
 
   return (
     <li className="border-y-2 border-ink bg-wash p-4">
-      <form noValidate aria-label={`Edit ${task.title}`} onSubmit={handleSubmit} onKeyDown={handleKeyDown}>
+      <form method="post" noValidate aria-label={`Edit ${task.title}`} onSubmit={handleSubmit} onKeyDown={handleKeyDown}>
         <TextField
           label="Task"
           hideLabel

@@ -3,14 +3,16 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Self
 
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StrictBool,
+    StrictInt,
     StringConstraints,
     model_validator,
 )
@@ -19,6 +21,7 @@ from pydantic_core import PydanticCustomError
 from app.models.enums import Category, QuoteStatus, Service, TaxIncluded, services_of
 from app.models.vendor_quote import VendorQuote
 from app.schemas.fields import Day, Money, TwoPlaces, readable_name
+from app.schemas.workspace import Currency
 from app.services.document_reader import clean_text
 from app.services.quote_checks import QuoteProblem, difference
 from app.services.quote_drafts import MAX_ITEMS
@@ -61,7 +64,7 @@ class VendorQuoteItemIn(BaseModel):
         return self
 
 
-class VendorQuoteIn(BaseModel):
+class VendorQuoteFields(BaseModel):
     """Everything the planner can change. An unfinished quote may be saved as a draft."""
 
     model_config = ConfigDict(extra="forbid")
@@ -78,12 +81,21 @@ class VendorQuoteIn(BaseModel):
     expires_on: Day | None = None
     terms: Text = ""
     notes: Text = ""
+    # Empty means the workspace's own. Left out of a change, the stored one is kept.
+    currency: Annotated[Currency | None, BeforeValidator(lambda value: value or None)] = None
     items: Annotated[list[VendorQuoteItemIn], Field(max_length=MAX_ITEMS)] = []
     # True confirms it, which is refused while something blocking is wrong.
     confirm: StrictBool = False
 
 
-class VendorQuoteCreate(VendorQuoteIn):
+class VendorQuoteIn(VendorQuoteFields):
+    # The version that was changed. Left out, the change is saved over whatever is there now.
+    version: StrictInt | None = None
+
+
+class VendorQuoteCreate(VendorQuoteFields):
+    # Made by the browser, so that sending it again after a lost reply saves no second quote.
+    request_id: uuid.UUID | None = None
     # Typed in beside a document that could not be read.
     document_id: uuid.UUID | None = None
 
@@ -151,7 +163,10 @@ class VendorQuoteOut(VendorQuoteSummary):
     tax_included: TaxIncluded
     tax_amount: TwoPlaces | None
     deposit: TwoPlaces | None
-    currency: str | None
+    # The workspace's own when the quote names none.
+    currency: str
+    # Goes up with every saved change. Choosing changes nothing in the quote, so it stays.
+    version: int
     terms: str
     notes: str
     items: list[VendorQuoteItemOut]
@@ -161,20 +176,38 @@ class VendorQuoteOut(VendorQuoteSummary):
     difference: TwoPlaces | None
 
     @classmethod
-    def build_full(cls, quote: VendorQuote, problems: list[QuoteProblem]) -> "VendorQuoteOut":
-        extra = {"items": quote.items, "problems": problems, "difference": difference(quote)}
-        return cls.model_validate(_values(quote) | extra)
+    def build_full(
+        cls, quote: VendorQuote, problems: list[QuoteProblem], currency: str, **more
+    ) -> Self:
+        """`currency` is the workspace's."""
+        extra = {
+            "items": quote.items,
+            "problems": problems,
+            "difference": difference(quote),
+            "currency": quote.currency or currency,
+        }
+        return cls.model_validate(_values(quote) | extra | more)
+
+
+class ChosenQuoteOut(VendorQuoteOut):
+    """The reply to choosing, with the comparison's warnings for all categories of the quote."""
+
+    paid_twice: list[Service]
+    may_overlap: list[Service]
 
 
 class ComparedQuote(BaseModel):
     id: uuid.UUID
     vendor_name: str
     selected: bool
+    # Amounts are in this currency. Nothing is converted. Null while it is unclear.
+    currency: str | None
     # The whole quote, and the part of it that is for this category, both with tax.
     total: TwoPlaces
     category_amount: TwoPlaces
     per_guest: TwoPlaces
-    # Above zero is dearer than the middle of the past events. Null without any.
+    # Above zero is dearer than the middle of the past events. Null without any, and for a
+    # quote in another currency.
     past_difference: TwoPlaces | None
     tax_included: TaxIncluded
     # The category's share of tax that comes on top. Null when no amount is known.
@@ -200,5 +233,7 @@ class QuoteComparison(BaseModel):
     quotes: list[ComparedQuote]
     # Services that more than one chosen vendor would be paid for.
     paid_twice: list[Service]
+    # Services that another chosen vendor's "other" line may cover too.
+    may_overlap: list[Service]
     # Drafts are not compared before the planner has checked them.
     drafts: int

@@ -40,7 +40,7 @@
 
 /* Around a page with a bar stuck to the bottom, so that a focused field stops above the bar. */
 @utility clear-of-bar {
-  & :is(a, button, input, select, textarea):not(.sticky *) { scroll-margin-bottom: 9rem; }
+  & :is(a, button, input, select, textarea):not(.sticky *) { scroll-margin-bottom: var(--bar-room, 9rem); }
 }
 
 @utility underlined {

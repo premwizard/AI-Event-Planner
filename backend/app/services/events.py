@@ -9,6 +9,7 @@ from app.core.pagination import decode_cursor, encode_cursor, read_page
 from app.models.client_quote import PriceOverride
 from app.models.enums import Category, Stage
 from app.models.event import Event, EventCost
+from app.models.vendor_quote import VendorQuote, VendorQuoteItem
 from app.models.workspace import Workspace
 from app.schemas.event import EventCompletion, EventCreate, EventUpdate
 from app.schemas.fields import utc_today
@@ -115,6 +116,22 @@ async def change_stage(
     return event, unfinished
 
 
+async def cost_categories(session: AsyncSession, event: Event) -> list[Category]:
+    """What the actual cost is needed for: the event's list, then what chosen vendors add."""
+    query = (
+        select(VendorQuoteItem.category)
+        .join(VendorQuote, VendorQuote.id == VendorQuoteItem.quote_id)
+        .where(
+            VendorQuote.workspace_id == event.workspace_id,
+            VendorQuote.event_id == event.id,
+            VendorQuote.selected,
+        )
+        .distinct()
+    )
+    chosen = set(await session.scalars(query)) - set(event.needed_categories)
+    return [*event.needed_categories, *(category for category in Category if category in chosen)]
+
+
 async def complete_event(
     session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID, data: EventCompletion
 ) -> Event:
@@ -125,7 +142,8 @@ async def complete_event(
     if event.event_date > utc_today() + timedelta(days=1):
         message = "This event has not taken place yet. Complete it after its date"
         raise AppError(409, "event_not_finished", message)
-    missing = [category for category in event.needed_categories if category not in data.costs]
+    needed = await cost_categories(session, event)
+    missing = [category for category in needed if category not in data.costs]
     if missing:
         details = [
             {"field": f"body.costs.{category}", "message": "Enter what this cost"}

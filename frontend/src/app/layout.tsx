@@ -14,6 +14,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
+        {/* Buttons wait for the scripts, so without them the page would look broken. */}
+        <noscript>
+          <p className="px-gutter py-3 font-bold">Turn on JavaScript in your browser to use this page.</p>
+        </noscript>
         <Providers>{children}</Providers>
       </body>
     </html>

@@ -17,8 +17,14 @@ from app.models.document import Document, DocumentPage
 from app.models.enums import DocumentKind, DocumentStatus
 from app.models.event import Event
 from app.models.vendor_quote import VendorQuote
-from app.services.document_failures import AI_BUSY, AI_NOT_SET_UP, FILE_MISSING
-from app.services.document_text import DocumentError, Limits, PageText, read_document_async
+from app.services.document_failures import AI_BUSY, AI_NOT_SET_UP, FILE_MISSING, INTERRUPTED
+from app.services.document_text import (
+    DocumentError,
+    Interrupted,
+    Limits,
+    PageText,
+    read_document_async,
+)
 from app.services.quote_drafts import draft_quote
 from app.services.storage import FolderStorage
 
@@ -70,20 +76,34 @@ async def process_document(tools: Tools, document_id: uuid.UUID, last_try: bool)
     if document is None:
         return
     try:
-        pages = await _saved_pages(tools, document) or await _read_text(tools, document)
-        if document.kind == DocumentKind.QUOTE:
-            await _read_quote(tools, document, pages)
-        else:
-            await set_state(tools, document_id, DocumentStatus.READY)
+        await _read(tools, document)
+        return
     except DocumentError as error:
-        await set_state(tools, document_id, DocumentStatus.FAILED, error.code)
+        reason = error.code
     except FileNotFoundError:
-        await set_state(tools, document_id, DocumentStatus.FAILED, FILE_MISSING)
+        reason = FILE_MISSING
+    except Interrupted:
+        reason = INTERRUPTED
     except AIError as error:
-        if error.code == AI_BUSY and not last_try:
-            await set_state(tools, document_id, DocumentStatus.QUEUED, AI_BUSY)
-            raise TryLater from error
-        await set_state(tools, document_id, DocumentStatus.FAILED, error.code)
+        reason = error.code
+    if reason in (AI_BUSY, INTERRUPTED) and not last_try:
+        # Only the wait for the service is explained; an interruption is over in seconds.
+        shown = AI_BUSY if reason == AI_BUSY else None
+        await set_state(tools, document_id, DocumentStatus.QUEUED, shown)
+        # Raised here and not above, because the queue logs what an error came from, and the
+        # provider's message can quote the document.
+        raise TryLater
+    await set_state(tools, document_id, DocumentStatus.FAILED, reason)
+
+
+async def _read(tools: Tools, document: Document) -> None:
+    pages = await _saved_pages(tools, document) or await _read_text(tools, document)
+    if pages is None:
+        return
+    if document.kind == DocumentKind.QUOTE:
+        await _read_quote(tools, document, pages)
+    else:
+        await set_state(tools, document.id, DocumentStatus.READY)
 
 
 async def _saved_pages(tools: Tools, document: Document) -> list[PageText]:
@@ -99,23 +119,26 @@ async def _saved_pages(tools: Tools, document: Document) -> list[PageText]:
         return [PageText(number, text) for number, text in await session.execute(query)]
 
 
-async def _read_text(tools: Tools, document: Document) -> list[PageText]:
+async def _read_text(tools: Tools, document: Document) -> list[PageText] | None:
+    """None when it was deleted meanwhile, so that its text goes nowhere."""
     data = await tools.storage.open(document.storage_key)
     pages = await read_document_async(data, Limits())
     async with tools.sessions() as session:
         current = await _unfinished(session, document.id)
-        if current is not None:
-            current.page_count = len(pages)
-            session.add_all(
-                DocumentPage(
-                    workspace_id=document.workspace_id,
-                    document_id=document.id,
-                    number=page.number,
-                    text=page.text,
-                )
-                for page in pages
+        if current is None:
+            return None
+        current.page_count = len(pages)
+        current.unread_pages = [page.number for page in pages if page.unread]
+        session.add_all(
+            DocumentPage(
+                workspace_id=document.workspace_id,
+                document_id=document.id,
+                number=page.number,
+                text=page.text,
             )
-            await session.commit()
+            for page in pages
+        )
+        await session.commit()
     return pages
 
 

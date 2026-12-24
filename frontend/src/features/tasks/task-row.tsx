@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { messageFor } from "@/lib/api-error";
+import { failureText } from "@/lib/api-error";
 import { classNames } from "@/lib/class-names";
 import { formatDay } from "@/lib/dates";
 import { STAGE_NAMES } from "@/lib/event-names";
@@ -58,7 +58,7 @@ export function TaskRow({ entry, onEdit, focused }: TaskRowProps) {
       </div>
       {tick.isError && !isRedirecting(tick.error) && (
         <p role="alert" className="col-start-2 pb-2 pl-9 font-bold text-late">
-          Not saved. {messageFor(tick.error)}
+          {failureText("Not saved.", tick.error)}
         </p>
       )}
     </li>

@@ -1,4 +1,10 @@
-import { ApiError, networkError, timeoutError, type ErrorDetail } from "./api-error";
+import {
+  ApiError,
+  networkError,
+  timeoutError,
+  unexpectedReply,
+  type ErrorDetail,
+} from "./api-error";
 import type { components } from "./api-types";
 import { getLogin } from "./auth";
 import { previewReply } from "./preview";
@@ -15,6 +21,11 @@ export interface ApiOptions {
   timeoutMs?: number;
   /** For signing in and up, which happen before there is a login to send. */
   anonymous?: boolean;
+  /**
+   * For requests that are not a GET but do no harm when sent twice, such as a preview. After a
+   * lost reply the planner is then asked to try again, not to check what was saved.
+   */
+  repeatable?: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -43,6 +54,7 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
     body = JSON.stringify(options.body);
   }
 
+  const lostReply = { change: method !== "GET" && !options.repeatable };
   const timeout = AbortSignal.timeout(timeoutMs);
   const ended = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let status: number;
@@ -54,12 +66,12 @@ export async function apiFetch<T>(path: string, options: ApiOptions = {}): Promi
   } catch (error) {
     // A newer request replaced this one. That is not a failure to show.
     if (signal?.aborted) throw error;
-    throw timeout.aborted ? timeoutError() : networkError();
+    throw timeout.aborted ? timeoutError(lostReply) : networkError(lostReply);
   }
-  return readReply<T>(status, text);
+  return readReply<T>(status, text, lostReply);
 }
 
-function readReply<T>(status: number, text: string): T {
+function readReply<T>(status: number, text: string, lostReply: { change: boolean }): T {
   const ok = status >= 200 && status < 300;
   if (ok && !text) return undefined as T;
 
@@ -68,15 +80,11 @@ function readReply<T>(status: number, text: string): T {
     reply = JSON.parse(text);
   } catch {
     // A proxy or hosting page answered instead of the API. Its text is not for planners.
-    throw unexpectedReply(status);
+    throw unexpectedReply(status, lostReply);
   }
   if (ok) return reply as T;
 
   const error = (reply as { error?: Partial<ApiError> & { details?: ErrorDetail[] } })?.error;
-  if (!error?.code || !error.message) throw unexpectedReply(status);
+  if (!error?.code || !error.message) throw unexpectedReply(status, lostReply);
   throw new ApiError(status, error.code, error.message, error.details);
-}
-
-function unexpectedReply(status: number): ApiError {
-  return new ApiError(status, "unexpected_reply", "The server had a problem. Please try again.");
 }

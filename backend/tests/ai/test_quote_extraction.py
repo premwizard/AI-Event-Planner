@@ -41,6 +41,23 @@ async def test_it_gives_up_after_two_bad_answers(answer):
     assert len(model.prompts) == 2
 
 
+@pytest.mark.parametrize(
+    "ending",
+    [
+        {"finish_reason": "MAX_TOKENS", "normalized_finish_reason": "length"},
+        {"finish_reason": "length"},
+        {"stop_reason": "max_tokens"},
+    ],
+)
+async def test_an_answer_that_was_cut_off_is_never_used(ending):
+    """The parser repairs the broken end, so only the finish reason shows that facts are missing."""
+    model = FakeModel(reading(deposit=None, terms=[]), ending=ending)
+    with pytest.raises(AIError, match="ai_too_long"):
+        await extract_quote(model, PAGES)
+    # The same question would be cut off again.
+    assert len(model.prompts) == 1
+
+
 async def test_a_huge_document_is_never_sent():
     model = FakeModel()
     with pytest.raises(AIError, match="ai_too_long"):
@@ -56,6 +73,7 @@ async def test_a_huge_document_is_never_sent():
         (ConnectionResetError(), "ai_busy"),
         (ModelAuthenticationError("401"), "ai_refused"),
         (ModelInvalidRequestError("400 API key not valid. Pass one"), "ai_refused"),
+        (ModelInvalidRequestError("400 API key expired. API_KEY_INVALID"), "ai_refused"),
         (ModelInvalidRequestError("400"), "ai_unreadable"),
         (RuntimeError("bug"), "ai_unreadable"),
     ],

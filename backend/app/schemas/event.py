@@ -78,8 +78,16 @@ class EventOut(BaseModel):
     created_at: datetime
 
 
+class EventDetail(EventOut):
+    """One event by itself. A list leaves this out, as it takes a query per event."""
+
+    # Completing the event asks for the actual cost of each: what it needs, and what the
+    # chosen vendor quotes cover besides.
+    cost_categories: list[Category]
+
+
 class StageResult(BaseModel):
     """The moved event, and what was left undone in the stage it came from."""
 
-    event: EventOut
+    event: EventDetail
     unfinished_tasks: int

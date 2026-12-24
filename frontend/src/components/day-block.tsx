@@ -9,12 +9,21 @@ interface DayBlockProps {
   /** For a day far enough away that its year is not obvious. */
   showYear?: boolean;
   size?: "small" | "large";
+  /** For a day that nearby text already tells a screen reader. */
+  "aria-hidden"?: true;
 }
 
-export function DayBlock({ day, past = false, showYear = false, size = "small" }: DayBlockProps) {
+export function DayBlock({
+  day,
+  past = false,
+  showYear = false,
+  size = "small",
+  "aria-hidden": hidden,
+}: DayBlockProps) {
   return (
     <time
       dateTime={day}
+      aria-hidden={hidden}
       className={classNames(
         "inline-block rounded-corner border-2 font-narrow leading-none font-bold whitespace-nowrap",
         size === "small" && "px-[7px] pt-[3px] pb-1 text-[1rem]",

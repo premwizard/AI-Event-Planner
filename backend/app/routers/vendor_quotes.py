@@ -8,6 +8,7 @@ from app.models.vendor_quote import VendorQuote
 from app.models.workspace import Workspace
 from app.routers.dependencies import CurrentWorkspace, Limit, Session
 from app.schemas.vendor_quote import (
+    ChosenQuoteOut,
     QuoteComparison,
     Selection,
     VendorQuoteCreate,
@@ -22,7 +23,8 @@ router = APIRouter(tags=["vendor quotes"])
 
 
 def _full(quote: VendorQuote, workspace: Workspace) -> VendorQuoteOut:
-    return VendorQuoteOut.build_full(quote, vendor_quotes.problems_of(quote, workspace))
+    problems = vendor_quotes.problems_of(quote, workspace)
+    return VendorQuoteOut.build_full(quote, problems, workspace.currency)
 
 
 @router.get("/events/{event_id}/vendor-quotes", response_model=Page[VendorQuoteSummary])
@@ -65,12 +67,13 @@ async def replace(
     return _full(await vendor_quotes.update_quote(session, workspace, quote_id, data), workspace)
 
 
-@router.put("/vendor-quotes/{quote_id}/selected", response_model=VendorQuoteOut)
+@router.put("/vendor-quotes/{quote_id}/selected", response_model=ChosenQuoteOut)
 async def choose(
     quote_id: uuid.UUID, data: Selection, workspace: CurrentWorkspace, session: Session
 ):
-    quote = await vendor_quotes.select_quote(session, workspace, quote_id, data.selected)
-    return _full(quote, workspace)
+    quote, overlap = await vendor_quotes.select_quote(session, workspace, quote_id, data.selected)
+    problems = vendor_quotes.problems_of(quote, workspace)
+    return ChosenQuoteOut.build_full(quote, problems, workspace.currency, **vars(overlap))
 
 
 @router.delete("/vendor-quotes/{quote_id}", status_code=204)

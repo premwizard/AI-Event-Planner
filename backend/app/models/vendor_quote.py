@@ -43,6 +43,9 @@ class VendorQuote(Base):
         UniqueConstraint("id", "workspace_id"),
         # Reading a document twice can therefore never leave two quotes.
         UniqueConstraint("document_id"),
+        # The same request sent twice can never leave two quotes. Per workspace, so that
+        # another one's id says nothing.
+        UniqueConstraint("workspace_id", "request_id"),
         ForeignKeyConstraint(
             ["event_id", "workspace_id"],
             ["events.id", "events.workspace_id"],
@@ -73,7 +76,11 @@ class VendorQuote(Base):
     tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     deposit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     expires_on: Mapped[date | None]
-    # As written in the quote, to warn when it is not the workspace's own.
+    # Goes up with every change to the quote, so that an outdated form cannot undo one.
+    version: Mapped[int] = mapped_column(default=1, server_default="1")
+    # Made by the browser that sent the quote. Null for a quote that was read or sent without.
+    request_id: Mapped[uuid.UUID | None]
+    # As written in the quote, to warn when it is not the workspace's own. Null when none is named.
     currency: Mapped[str | None] = mapped_column(String(3))
     terms: Mapped[str] = mapped_column(Text, default="")
     notes: Mapped[str] = mapped_column(Text, default="")

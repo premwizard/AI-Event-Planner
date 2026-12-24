@@ -43,13 +43,20 @@ export const pricingApi = {
   price: (eventId: string, signal?: AbortSignal) =>
     apiFetch<PriceOut>(priceUrl(eventId), { signal }),
   preview: (eventId: string, body: PriceUpdate, signal?: AbortSignal) =>
-    apiFetch<PriceOut>(`${priceUrl(eventId)}/preview`, { method: "POST", body, signal }),
+    apiFetch<PriceOut>(`${priceUrl(eventId)}/preview`, {
+      method: "POST",
+      body,
+      signal,
+      repeatable: true,
+    }),
   save: (eventId: string, body: PriceUpdate) =>
     apiFetch<PriceOut>(priceUrl(eventId), { method: "PUT", body }),
   /** Refused with `price_changed` when the quote would no longer be for the expected total. */
   createQuote: (eventId: string, expectedTotal: string | null) =>
     apiFetch<QuoteSummary>(quotesUrl(eventId), {
       method: "POST",
+      // useSaveQuote finds the quote whose reply was lost, so another try does not make two.
+      repeatable: true,
       // Left out when the API could not read it. It then checks the price by its own rules.
       body: expectedTotal && readAmount(expectedTotal) ? { expected_total: expectedTotal } : {},
     }),

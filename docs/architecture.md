@@ -42,21 +42,25 @@ What happens to `GET /events/{id}/price`:
 
 ## Data model
 
-Every table has a UUID `id` and a `created_at`.
+The app's tables each have a UUID `id` and a `created_at`. The job queue adds its own
+`procrastinate_` tables.
 
 | Table | One row is | Main columns |
 |---|---|---|
-| `users` | someone who can sign in | email, password hash, failed tries |
+| `users` | someone who can sign in | email, password hash |
 | `login_sessions` | one signed-in browser | user, token hash, expiry |
+| `sign_in_tries` | a running count of sign-in tries | account hash, client hash, count, end of window |
+| `known_clients` | a client that has signed in to an account | account hash, client hash, end date |
+| `usage_counts` | uploads in the current hour | workspace, action, hour, count |
 | `workspaces` | one planner's business | owner, name, currency, default charge, yearly increase, client tax rate |
 | `events` | an event, upcoming or past | name, client, type, guests, date, stage, needed categories, charge, amount charged |
 | `event_costs` | what one category really cost | event, category, amount |
 | `event_tasks` | one thing to do | event, stage, title, due date, done |
 | `price_overrides` | an amount the planner typed in | event, category, amount |
 | `client_quotes` | a price as offered | event, version, total, snapshot (JSON) |
-| `documents` | an uploaded file | event, kind, file name, storage key, status, failure |
+| `documents` | an uploaded file | event, kind, file name, storage key, status, failure, unread pages |
 | `document_pages` | the text of one page | document, number, text |
-| `vendor_quotes` | what a vendor asks | event, document, vendor, status, selected, total, tax, deposit, end of offer |
+| `vendor_quotes` | what a vendor asks | event, document, vendor, status, selected, total, currency, tax, deposit, end of offer, version, request id |
 | `vendor_quote_items` | one line of a vendor quote | quote, category, service, description, amount, source |
 
 - A past event is an ordinary event in the `completed` stage, so pricing learns from imported
@@ -82,9 +86,12 @@ event itself is excluded, and only the 200 latest by event date are read.
 **Each needed category takes the first that exists:**
 
 1. an amount the planner typed in (`override`)
-2. a selected vendor quote (`selected_quote`, reserved: vendor quotes are not built yet)
+2. the selected vendor quotes for it, added up, with their tax (`selected_quote`)
 3. the median of the matching past costs (`past_events`)
 4. nothing (`missing`)
+
+A category that only a chosen quote covers is priced too, without joining the event's
+`needed_categories`. The event's `cost_categories` (both together) is what completing asks for.
 
 **Adjusting a past cost:**
 
@@ -145,21 +152,67 @@ markup shows no fee.
 
 ## Vendor quotes
 
-1. The API checks the file's type and size, stores it, and saves the document and its job in one
-   transaction, so no file is left that nobody will read.
-2. The worker takes the text out of the PDF in a separate process with limits on time and memory.
-3. The model copies facts into a fixed form and gives the words each one came from. It has no tools,
-   and the document is marked as data, so instructions hidden in a quote can do nothing but spoil a
-   draft.
-4. The code looks for those words and that amount in the document. What it cannot find is marked for
-   the planner to check. The model never calculates.
-5. The planner corrects and confirms the draft. Only then can the quote be compared or chosen.
+1. The API counts the upload, examines the file (size and content, not its name), stores it, and
+   saves the document and its job in one transaction.
+2. The worker takes the text out of a PDF in a separate process (see below).
+3. The model copies facts into a fixed form with the words each one came from. It has no tools, and
+   the document is marked as data, so instructions hidden in a quote can do no more than spoil a
+   draft. Text over 120,000 characters is not sent (`ai_too_long`).
+4. The code checks those words in the document. It also works out a line from quantity and unit
+   price, and a deposit from a percentage. The model never calculates.
+5. The planner corrects and confirms the draft. Only then can it be compared or chosen.
 
-Tax and lines are compared with the stated total. A difference is shown and blocks confirming. Tax is
-shared over the categories in proportion to their lines, and the parts always add up to the total.
+Tax and lines are compared with the stated total. A difference is shown and blocks confirming. Tax
+is shared over the categories in proportion to their lines, and the parts add up to the total.
 
-When the AI service is busy, the job waits longer after each try. Other failures stop at once
-with a reason. A worker that dies leaves its job to another one.
+### Reading PDFs
+
+- The reader runs in its own process, without settings or secrets, and in its own process group.
+  Limits: 10 MB, 100 pages, 500,000 characters, 20 seconds, 400 MB of memory growth (enforced by a
+  kernel limit on Linux, and only by a watching thread elsewhere).
+- `app/services/pdf_layout.py` builds the lines itself, so that neighbouring numbers are not joined.
+  It uses private parts of pypdf; `tests/unit/test_pdf_text.py` shows when an upgrade changes them.
+- A page is reported as unread when it has a picture and no text, or under 100 characters and
+  pictures over a quarter of the page.
+- Cut-off, locked, damaged and picture-only PDFs are refused with a reason, and so are text files
+  in pre-UTF-8 encodings.
+- Not read and not reported: text drawn as shapes, and text typed into PDF form fields. A price
+  table that is a small picture beside more text is not reported either.
+- Stored files and new folders can be read only by the account that runs the app.
+
+### What is verified
+
+`verified: true` means that the quoted words are on a page (starting and ending outside any number) and that they
+say the value: the amount, the date with day, month (English or German) and year, the currency, or the name. A
+currency needs its code, or a sign or name that belongs to one currency; a bare `$` or "dollars" does not count.
+"Tax included" needs a word for included right beside a word for tax, with no word against it and no exception. A
+number with no sure meaning, such as `12 500`, `1.234` or `1.45 lakh`, never verifies anything. Quoted terms that
+are not in the document are dropped.
+
+It does not mean that the value is correct for the quote: the category and service of a line, its description, and
+whether a line was missed are the model's work and for the planner to check. Confirming a quote means that the
+planner has checked it.
+
+### Currency, repeats and two editors
+
+- Nothing is converted. A quote in another currency than the workspace's, or whose currency was read but is
+  unclear, can be saved and compared, but not chosen, and it gets no difference from past events. A quote that
+  names no currency is taken to be in the workspace's.
+- `request_id`, made by the browser, is unique per workspace: sending a new quote twice saves it
+  once.
+- `version` goes up on every change, under the event's lock. A change made to an older version is
+  refused (`quote_changed`).
+
+## Worker
+
+Jobs are rows in Postgres. When the AI service is busy, the job waits longer after each try; other
+failures stop at once with a reason. If the database is away on the last try, saving the result is
+tried five more times.
+
+Ctrl+C or SIGTERM lets the running jobs finish, however often it is sent; the worker sets no time
+limit of its own. The PDF reader is outside the worker's process group, so these do not reach it.
+A reader that is stopped from outside does not blame the file: it is read again. Every 15 seconds
+each worker requeues the jobs of workers that have been silent for 30.
 
 ## Workspace isolation
 
@@ -170,16 +223,37 @@ with a reason. A worker that dies leaves its job to another one.
 - Child tables reference `(event_id, workspace_id)` together, so the database itself refuses a
   row that points into another workspace.
 
-## Login
+## Login and sign-in limits
 
 `POST /auth/sign-in` checks the password and returns a random token, which the browser stores and
-sends as `Authorization: Bearer <token>`. Every request looks it up, so signing out or changing a
-password takes effect at once.
+sends as `Authorization: Bearer <token>`. Only a hash of it is stored. A login lasts 30 days, and
+signing out or setting a new password ends it at once.
 
-- Passwords are hashed with scrypt, at most two at a time in each process.
-- Only a hash of each token is stored. A login lasts 30 days.
-- After 10 wrong passwords in a row an account waits one minute before the next try.
-- Creating accounts is not limited yet. Add a limit before the API is open to the internet.
+Passwords are hashed with scrypt, at most two at a time in each process. Emails are normalised
+(NFC, lower case) and passwords too (NFKC), so two ways of typing an accent are one.
+
+**The queue**, per process, for sign-in and sign-up: at most 20 callers hashing or waiting, at most
+5 of them from one client. Others get 503 `server_busy` with `Retry-After`, and that try is not
+counted. A caller who disconnects loses the place.
+
+**The counts**, in Postgres, so they hold across processes. Tries are counted before the account is
+looked up, so known and unknown addresses get the same answers:
+
+| Counted | Limit | Window |
+|---|---|---|
+| one account from one client | 10 | 10 minutes |
+| one client, all accounts | 100 | 1 hour |
+| one account, all clients | 500 | 1 hour |
+
+- A refused try is not counted. A right password clears the first row and gives one try back in
+  the other two.
+- **Known clients:** a client that signed up or in to an account is remembered for it for 90 days.
+  The 500 does not stop it; its own two limits still do. A new password forgets them.
+- A client is an address; an IPv6 client is its /64 network. See
+  [Behind a proxy](setup.md#behind-a-proxy).
+- Emails and addresses are stored as SHA-256. Each sign-in deletes a few rows that are over.
+
+Sign-up has the queue limit but no hourly limit.
 
 ## Design choices
 
