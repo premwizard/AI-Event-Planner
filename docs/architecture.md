@@ -1,10 +1,12 @@
 # Architecture
 
-One FastAPI application and one Postgres database, which also holds the accounts. The API keeps no
-data in memory, so more copies can run side by side.
+One FastAPI application, one worker and one Postgres database, which also holds the accounts and the
+job queue. Neither keeps data in memory, so more copies can run side by side.
 
 ```
-browser or client  ->  API (FastAPI)  ->  Postgres
+browser or client  ->  API (FastAPI)  ->  Postgres  <-  worker  ->  AI service
+                           |                             |
+                           +------  uploaded files  -----+
 ```
 
 ## Request flow
@@ -35,6 +37,8 @@ What happens to `GET /events/{id}/price`:
 | `schemas/` | request and response shapes, input validation | what the outside world sees |
 | `services/` | business rules and queries | filter on the workspace; commit here |
 | `routers/` | endpoints | HTTP only |
+| `jobs/` | the queue, the jobs and the worker | a job may run twice, so it must be safe to repeat |
+| `ai/` | the model, its instructions and the shape of its answer | returns what was read; decides nothing |
 
 ## Data model
 
@@ -50,6 +54,10 @@ Every table has a UUID `id` and a `created_at`.
 | `event_tasks` | one thing to do | event, stage, title, due date, done |
 | `price_overrides` | an amount the planner typed in | event, category, amount |
 | `client_quotes` | a price as offered | event, version, total, snapshot (JSON) |
+| `documents` | an uploaded file | event, kind, file name, storage key, status, failure |
+| `document_pages` | the text of one page | document, number, text |
+| `vendor_quotes` | what a vendor asks | event, document, vendor, status, selected, total, tax, deposit, end of offer |
+| `vendor_quote_items` | one line of a vendor quote | quote, category, service, description, amount, source |
 
 - A past event is an ordinary event in the `completed` stage, so pricing learns from imported
   events and from events finished in the app alike.
@@ -135,6 +143,24 @@ field by field and never includes vendor costs or the markup. With a flat or per
 is shown, so a client can work out the total vendor cost as `total - tax - planning_fee`; a
 markup shows no fee.
 
+## Vendor quotes
+
+1. The API checks the file's type and size, stores it, and saves the document and its job in one
+   transaction, so no file is left that nobody will read.
+2. The worker takes the text out of the PDF in a separate process with limits on time and memory.
+3. The model copies facts into a fixed form and gives the words each one came from. It has no tools,
+   and the document is marked as data, so instructions hidden in a quote can do nothing but spoil a
+   draft.
+4. The code looks for those words and that amount in the document. What it cannot find is marked for
+   the planner to check. The model never calculates.
+5. The planner corrects and confirms the draft. Only then can the quote be compared or chosen.
+
+Tax and lines are compared with the stated total. A difference is shown and blocks confirming. Tax is
+shared over the categories in proportion to their lines, and the parts always add up to the total.
+
+When the AI service is busy, the job waits longer after each try. Other failures stop at once
+with a reason. A worker that dies leaves its job to another one.
+
 ## Workspace isolation
 
 - A login owns exactly one workspace, enforced by a unique constraint.
@@ -168,7 +194,10 @@ password takes effect at once.
 | Rows are locked before a change | Two requests at once cannot close an event and edit it, or take the same quote version |
 | Charge copied onto each event | Changing the workspace default does not reprice existing events |
 | CORS origins listed one by one | No wildcard; login is a header, not a cookie |
+| The job queue is in Postgres | A document and its job are saved together, and nothing else has to be installed |
+| Files are behind a small storage class | A folder now; another kind of storage later without touching the rest |
+| The model is named in the settings | It can be replaced without changing code |
 | Login tokens looked up in Postgres | Signing out works at once, and there is no signing key to guard |
 
-Planned work (a job queue, document search, the assistant) is described in the
+Planned work (document search, the assistant) is described in the
 [design](superpowers/specs/2026-12-24-event-planner-design.md).

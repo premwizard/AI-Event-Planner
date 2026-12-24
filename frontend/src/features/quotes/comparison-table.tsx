@@ -14,8 +14,8 @@ const HIGH_DEPOSIT_PERCENT = 50;
 interface ComparisonTableProps {
   eventId: string;
   comparison: Comparison;
-  /** The vendor whose box is being saved. */
-  saving: string | null;
+  /** Choices that are still being saved, by quote. */
+  pending: Record<string, boolean>;
   readOnly: boolean;
   onSelect: (id: string, selected: boolean) => void;
 }
@@ -24,9 +24,13 @@ const LINE =
   "grid grid-cols-[210px_repeat(var(--vendors),minmax(150px,1fr))] max-narrow:grid-cols-[repeat(var(--vendors),minmax(132px,1fr))]";
 
 /** One column per vendor and one row per thing to compare. */
-export function ComparisonTable({ eventId, comparison, saving, readOnly, onSelect }: ComparisonTableProps) {
+export function ComparisonTable({ eventId, comparison, pending, readOnly, onSelect }: ComparisonTableProps) {
   const { format } = useMoney();
-  const { quotes, category } = comparison;
+  const { category } = comparison;
+  const quotes = comparison.quotes.map((quote) => ({
+    ...quote,
+    selected: pending[quote.id] ?? quote.selected,
+  }));
   const row = (label: ReactNode, cell: (quote: ComparedQuote) => ReactNode) => (
     <Row label={label} quotes={quotes} cell={cell} />
   );
@@ -45,7 +49,7 @@ export function ComparisonTable({ eventId, comparison, saving, readOnly, onSelec
             <Vendor
               key={quote.id}
               quote={quote}
-              busy={saving === quote.id}
+              busy={quote.id in pending}
               readOnly={readOnly}
               onSelect={(selected) => onSelect(quote.id, selected)}
             />
@@ -81,7 +85,7 @@ export function ComparisonTable({ eventId, comparison, saving, readOnly, onSelec
         )}
         {row(<span className="sr-only">Quote</span>, (quote) => (
           <TextLink look="plain" href={quotePath(eventId, quote.id)}>
-            Open<span className="sr-only"> the quote of {quote.vendor_name}</span>
+            Open <span className="sr-only">the quote of {quote.vendor_name}</span>
           </TextLink>
         ))}
       </div>

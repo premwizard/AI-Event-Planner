@@ -24,6 +24,10 @@ npm run demo         # http://localhost:3100, prints the sign-ins; Ctrl+C stops 
 npm run demo:reset   # sample data back to the start, dated from today, while the demo runs
 ```
 
+The demo reads uploaded quotes with `AI_MODEL` and `AI_API_KEY` from `backend/.env`. To try the screens without
+a key, `npm run demo -- --sample-ai` uses a simple stand-in that understands plain price lists. Uploaded
+files go to a temporary folder.
+
 `DEMO_WEB_PORT` and `DEMO_API_PORT` change the ports.
 
 ## Checks
@@ -43,6 +47,7 @@ with a small letter. Go to the same folder with a capital `C:\` and run them aga
 installed Chrome at 1440 and 390 pixels wide. It needs what the demo needs. The tests:
 
 - go from a new account to a finished event, with an import, a price and a one-page client quote
+- upload a vendor quote, correct and confirm it, compare it and use it in the price, with a stand-in for the AI
 - let a login expire while a price is being typed
 - check every screen with [axe](https://github.com/dequelabs/axe-core) and for sideways scroll, and
   save a picture of each in `test-results/screens/`

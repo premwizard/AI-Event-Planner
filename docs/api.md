@@ -12,7 +12,7 @@ You only ever see your own data; another workspace's row is 404.
 
 **Formats.**
 
-- Bodies are JSON, except the CSV upload.
+- Bodies are JSON, except the uploads of a CSV file or a document.
 - Money and rates are sent back as strings with two decimals. Send them as strings or numbers,
   with at most two decimals.
 - Dates are strictly `YYYY-MM-DD`, in the years 2000 to 2100. Numbers and timestamps are refused.
@@ -27,13 +27,14 @@ You only ever see your own data; another workspace's row is 404.
 | category | `venue`, `catering`, `photography`, `decor`, `music`, `other` |
 | `stage` | `inquiry`, `quoted`, `booked`, `planning`, `event_week`, `completed`, `cancelled` |
 | `charge_kind` | `markup`, `flat_fee`, `percent_fee` |
+| `tax_included` | `yes`, `no`, `unknown` |
 
 **Lists** take `limit` (default 25, maximum 100) and `cursor`. They return
 `{"items": [...], "next_cursor": "..."}`. Pass `next_cursor` back to get the next page; it is
 `null` on the last one. A damaged cursor is 400 `invalid_cursor`.
 
 **Request size.** At most 1 MB. The CSV import allows a 1 MB file plus 64 KB of upload
-overhead. Larger requests get 413 `request_too_large`.
+overhead, and a document may be 10 MB. Larger requests get 413 `request_too_large`.
 
 **Every reply** carries `x-request-id`, which also appears in the server log.
 
@@ -53,7 +54,7 @@ Every error has this shape:
 | 400 | `wrong_credentials` | The email and password do not match |
 | 401 | `invalid_login` | Token missing, expired or not valid |
 | 404 | `workspace_required` | Create a workspace first |
-| 404 | `event_not_found`, `task_not_found`, `client_quote_not_found` | No such row in your workspace |
+| 404 | `event_not_found`, `task_not_found`, `client_quote_not_found`, `document_not_found`, `vendor_quote_not_found` | No such row in your workspace |
 | 404 | `not_found` | No such path |
 | 405 | `method_not_allowed` | The path does not take this method |
 | 409 | `email_taken` | The email already has an account |
@@ -66,10 +67,17 @@ Every error has this shape:
 | 409 | `price_incomplete` | A category has no amount; `details` names them |
 | 409 | `price_too_large` | The total does not fit, so it cannot be saved |
 | 409 | `price_unavailable` | The event's stored data cannot be priced |
+| 409 | `quote_not_confirmed` | Only a confirmed vendor quote can be chosen |
+| 409 | `document_not_failed` | Only a document that failed can be tried again |
+| 409 | `document_has_quote` | The document already has a vendor quote |
+| 409 | `too_many_documents`, `too_many_quotes` | An event can have 200 documents and 100 vendor quotes |
 | 413 | `request_too_large` | The request body is over the limit |
 | 413 | `file_too_large` | The CSV file is over 1 MB |
 | 422 | `validation_error` | A value is not valid; `details` names the field |
 | 422 | `invalid_csv` | The CSV was rejected and nothing was imported |
+| 422 | `quote_incomplete` | The vendor quote cannot be confirmed yet; `details` says why |
+| 422 | `empty`, `unsupported_type`, `too_large` | The document was refused and not stored |
+| 429 | `hourly_limit` | Too many documents in the last hour |
 | 429 | `too_many_tries` | Too many wrong passwords; wait a minute |
 | 500 | `internal_error` | Something went wrong; quote the request id |
 | 503 | `server_busy` | No database connection was free; try again |
@@ -376,3 +384,66 @@ Saving while a category has no amount:
 ```json
 {"error": {"code": "price_incomplete", "message": "Enter an amount for every category before saving a quote", "details": [{"field": "music", "message": "Enter an amount"}]}}
 ```
+
+## Documents
+
+| Endpoint | What it does |
+|---|---|
+| `POST /events/{id}/documents` | Upload a PDF or text file and start reading it (202) |
+| `GET /events/{id}/documents` | List, newest first |
+| `GET /documents/{id}` | Its status, and its `quote_id` once there is a quote |
+| `GET /documents/{id}/pages` | The text of each page |
+| `GET /documents/{id}/file` | The original file |
+| `POST /documents/{id}/retry` | Read a failed document again (202) |
+| `DELETE /documents/{id}` | Delete it (204) |
+
+Upload as a form with the fields `file` and `kind`. Send pasted text as a small text file.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" -F file=@quote.pdf -F kind=quote \
+  http://localhost:8000/events/$EVENT/documents
+```
+
+The reply comes at once, and a [worker](setup.md#worker) does the reading. Ask for the document again
+every few seconds until `status` is `ready` or `failed`. It goes from `queued` to `reading` first.
+`failure` has a `code` and a `message` for the planner. It is also set on a queued document that is
+waiting because the AI service is busy.
+
+## Vendor quotes
+
+| Endpoint | What it does |
+|---|---|
+| `GET /events/{id}/vendor-quotes` | List, newest first, without the lines |
+| `POST /events/{id}/vendor-quotes` | Add one by hand (201) |
+| `GET /vendor-quotes/{id}` | One quote with its lines, sources and problems |
+| `PUT /vendor-quotes/{id}` | Replace everything, and optionally confirm it |
+| `DELETE /vendor-quotes/{id}` | Delete it (204) |
+| `PUT /vendor-quotes/{id}/selected` | Choose it for the event's price, or not |
+| `GET /events/{id}/quote-comparison?category=catering` | Compare the confirmed quotes |
+
+A quote is a `draft` until it is saved with `"confirm": true`:
+
+```json
+{"vendor_name": "Green Fork Kitchen", "total": "219450.00", "tax_included": "no", "tax_amount": "10450.00", "deposit": "109725.00", "expires_on": "2026-12-28", "terms": "", "notes": "", "items": [{"category": "catering", "service": "food", "description": "Seasonal dinner, two courses", "amount": "209000.00"}], "confirm": true}
+```
+
+- An item may keep its `id`, so that its place in the document is kept. A discount is an amount below
+  zero.
+- `service` must belong to the category. The interactive reference lists them all.
+- To type in a document that could not be read, send its `document_id` with the `POST`.
+
+`problems` lists what is wrong, each with `code`, `field`, `message` and `blocking`. A blocking one,
+such as a line without a category or lines that do not add up to the total, must be solved first.
+`difference` is the lines and tax minus the total. Amounts are never corrected silently.
+
+`sources` and each item's `source` give the page and words an amount came from. `verified` is `true`
+only when the server found those words, with that amount, in the document.
+
+Choosing takes `{"selected": true}`. Several vendors may be chosen for one category, and their amounts
+are added. The price then has the basis `selected_quote` and names them in `lines[].vendors`. A typed
+amount still wins.
+
+In the comparison `category_amount` is the category's part of the quote with its share of the tax,
+`past_difference` is that against the middle of similar past events, and `paid_twice` names services
+that more than one chosen vendor would be paid for. `drafts` counts quotes left out because nobody has
+checked them.

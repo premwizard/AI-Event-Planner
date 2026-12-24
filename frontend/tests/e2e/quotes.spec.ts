@@ -27,8 +27,13 @@ test("two quotes are read, corrected, compared, chosen and priced", async ({ pag
   await reviewOpens(page);
   await expect(page.getByLabel("Vendor")).toHaveValue("Green Fork Kitchen");
   await expect(page.getByLabel("Deposit")).toHaveValue("1,42,500");
-  await page.getByLabel("Quote total").focus();
+  const total = page.getByLabel("Quote total");
+  await total.focus();
   await expect(page.locator("mark")).toContainText("Total");
+  // The bar with the buttons sticks to the bottom and must not hide the field in use.
+  const bar = page.locator(".sticky", { has: page.getByRole("button", { name: "Confirm quote" }) });
+  const [field, buttons] = [await total.boundingBox(), await bar.boundingBox()];
+  expect(field!.y + field!.height).toBeLessThanOrEqual(buttons!.y);
   await page.getByRole("button", { name: "Confirm quote" }).click();
   await expect(page.getByRole("checkbox", { name: /Green Fork/ })).toBeVisible();
 

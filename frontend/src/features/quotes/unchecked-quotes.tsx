@@ -53,7 +53,7 @@ function Row({ name, state, href, action }: { name: string; state: string; href:
       <b className="min-w-0 [overflow-wrap:anywhere]">{name}</b>
       <span className="text-pencil">{state}</span>
       <TextLink look="plain" href={href} className="ml-auto">
-        {action}<span className="sr-only"> {name}</span>
+        {action} <span className="sr-only">{name}</span>
       </TextLink>
     </li>
   );

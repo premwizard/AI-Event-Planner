@@ -63,6 +63,7 @@ test("every screen is accessible and fits", async ({ page }) => {
     await expect(page.getByRole("checkbox", { name: new RegExp(name ?? "") })).toBeVisible();
   }
   await page.getByRole("checkbox", { name: /Saffron/ }).check();
+  await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
   await check(page, "quote-comparison");
   await page.goto(`${eventPage}/quotes/type`);
   await page.getByRole("button", { name: "Confirm quote" }).click();

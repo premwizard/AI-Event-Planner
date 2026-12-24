@@ -9,7 +9,7 @@ To continue, open this folder in Claude Code and send:
 ## What this is
 
 A SaaS for event planners: build a price from vendor costs and similar past events, produce a printable client quote, and
-follow an event to completion. Coming next: reading vendor quotes with AI, contract search with sources, and an assistant
+follow an event to completion. Vendor quotes are read with AI and compared. Coming next: contract search with sources, and an assistant
 that asks for approval before changing anything.
 
 Stack: Python 3.12, FastAPI, SQLAlchemy, Postgres; Next.js 16, React 19, Tailwind 4; LangChain, LangGraph, MCP; login built
@@ -34,7 +34,7 @@ into the API; Gemini free tier. Everything must be free to use.
 |---|---|
 | 1. Backend and pricing | Complete, except that the fixes were not compared with their report (see below) |
 | 2. Web app | Complete, except that the old list of review fixes could not be checked (see below) |
-| 3. Vendor quotes with AI | Plan ready. PDF and text reading is written and tested; the rest not started |
+| 3. Vendor quotes with AI | Complete, but never tried with a real Gemini key |
 | 4. Search, MCP and assistant | Plan is a draft. No code |
 | 5. Load test, sample data, docs, final check | Not planned or started |
 
@@ -54,14 +54,17 @@ The work continued on Windows with Postgres 18. Done there:
 - Phase 2: Tasks 3 and 4b were reviewed. One fault was found and fixed: an import whose answer was
   lost claimed that nothing was saved. Browser tests at 1440 and 390 wide pass, axe finds nothing on
   any screen, and the screens match `design/` apart from the parts of later phases.
-- The mockup of the client quote describes each service. The app has no field for that yet; decide
-  whether it comes from the vendor quotes in Phase 3.
+- The mockup of the client quote describes each service. The app has no field for that yet; the
+  owner has been asked.
+- Phase 3: choosing a vendor saves at once and the bar below shows the event's new price, instead of
+  the mockup's "Use Green Fork Kitchen" button, because several vendors can be chosen.
 - Without settings the web app opens as a preview instead of showing an error.
 
 **Missing:** `.superpowers/` was not copied to the new computer. It holds the list of 13 web fixes,
 the review reports and the design notes for Phases 3 and 4. Copy it from the handoff zip.
 
-Nothing has been tried with a real Gemini key.
+Nothing has been tried with a real Gemini key. Add one to `backend/.env` and run
+`uv run python -m evals.quotes.run` in `backend/`.
 
 ## Next steps
 
@@ -72,8 +75,7 @@ Nothing has been tried with a real Gemini key.
 1. When `.superpowers/` is back, go through `web-fix-round.md`. Some items may already be fixed.
 
 **Phase 3**
-1. Build file storage, then the AI quote reading. Research and design notes are in the two reports.
-2. Continue with the plan's tasks.
+1. Run the evaluation with a real key, and adjust `app/ai/prompts.py` if it finds mistakes.
 
 **Phase 4**
 1. Finish the draft plan: interfaces, steps, constraints and the items marked OPEN.
@@ -122,7 +124,7 @@ npm test
 open http://localhost:3100. Sign in as `ready@demo.test` (sample data) or `new@demo.test` (empty) with the password
 `demo-password`. Details are in `demo-stack.md`.
 
-From Phase 3, real use needs a Gemini key. Put keys in the env files, never in chat or git.
+Reading vendor quotes needs a Gemini key and the worker (`docs/setup.md`). Put keys in the env files, never in chat or git.
 
 ## Tell the owner at the final review
 
@@ -132,4 +134,5 @@ From Phase 3, real use needs a Gemini key. Put keys in the env files, never in c
   going online.
 - Google may use data sent to the free Gemini tier, so use sample data only.
 - The price page can overwrite a change made elsewhere in the moment between its check and its save.
+  If one vendor quote is edited in two tabs, the last save wins.
 - The suggested "charged" amount for a finished event includes tax.

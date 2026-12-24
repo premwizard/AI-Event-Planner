@@ -30,7 +30,11 @@ export function ReviewLayout({ eventId, document, quote, above, children }: Revi
   return (
     <div className="-mx-gutter grid grid-cols-2 border-t border-rule max-review:block">
       <DocumentPane document={document} pages={pages} sources={sources} active={active} onPick={pick} />
-      <div ref={fields} className="px-gutter pt-6 max-aside:px-6 max-narrow:px-gutter">
+      {/* On a phone the original stays on top, so a focused field stops below it. */}
+      <div
+        ref={fields}
+        className="px-gutter pt-6 max-aside:px-6 max-narrow:px-gutter max-review:[&_:is(input,select,textarea,button)]:scroll-mt-[36vh]"
+      >
         {above}
         <QuoteForm eventId={eventId} quote={quote} documentId={document.id} onActive={setActive}>
           {children}

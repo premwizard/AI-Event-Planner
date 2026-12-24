@@ -42,9 +42,9 @@ function signalGroup(child, signal) {
   }
 }
 
-function run(name, command, args) {
+function run(name, command, args, cwd) {
   const env = childEnvironment(settings);
-  const child = spawn(command, args, { cwd: frontend, env, detached: !onWindows, stdio: "inherit" });
+  const child = spawn(command, args, { cwd, env, detached: !onWindows, stdio: "inherit" });
   children.push(child);
   child.on("error", (error) => {
     console.error(`${name} did not start: ${error.message}`);
@@ -94,16 +94,17 @@ try {
     "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1", "--port", String(apiPort),
     // The default loop on Windows does not work with the Postgres driver.
     "--loop", "app.core.event_loop:new_event_loop",
-  ]);
+  ], backend);
   const worker = run("Worker", "uv", [
     "run", "--project", backend, "--frozen", "python", "-m", readerModule,
-  ]);
-  const web = run("Web app", process.execPath, [
-    NEXT, built ? "start" : "dev", "-H", "127.0.0.1", "-p", String(webPort),
-  ]);
+  ], backend); // where .env with the AI key is
   await waitFor("The API", `${apiUrl}/ready`);
   await createLogins(settings);
   const seeded = await seed(settings);
+  // Last, because the browser tests begin as soon as the web app answers.
+  const web = run("Web app", process.execPath, [
+    NEXT, built ? "start" : "dev", "-H", "127.0.0.1", "-p", String(webPort),
+  ], frontend);
   await waitFor("The web app", `${webUrl}/sign-in`);
 
   console.log(`

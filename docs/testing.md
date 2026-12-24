@@ -13,7 +13,9 @@ uv run pytest
   database.
 - `tests/integration/` calls the API against the database in `TEST_DATABASE_URL`, after applying
   the real migrations. It covers CORS, workspace isolation, query counts that stay constant as
-  lists grow, and requests that arrive at the same moment.
+  lists grow, and requests that arrive at the same moment. The worker is tested too, with a stand-in
+  for the AI model.
+- `tests/ai/` tests how the model's answers and failures are handled, again without a real model.
 
 The test database name must end in `_test`. Most tests run in a transaction that is rolled back.
 The concurrency tests really commit, then delete what they made. No network is needed.
@@ -25,6 +27,18 @@ uv run ruff check .
 uv run ruff format --check .
 uv run python scripts/check_file_length.py
 ```
+
+## Reading quotes with the real AI service
+
+```sh
+uv run python -m evals.quotes.run
+```
+
+It reads the six invented quotes in `evals/quotes/samples.py` with the model and key in `.env` and
+prints every difference from the known answers. They cover a plain table, prose, a package over two
+categories, optional extras, missing amounts, and a document that tries to give the AI orders. Run it
+after changing the model or the instructions in `app/ai/prompts.py`. It takes about a minute and uses
+some of the free requests, so it is not part of the tests.
 
 ## Load test
 
@@ -57,8 +71,7 @@ requests, as a planner reading the screen would, which gives about 25 requests p
 | 8% | `PATCH /events/{id}` |
 
 **Targets**, for the 95th percentile of every endpoint: reads under 200 ms, saves under 300 ms,
-and no failed requests. The upload target in the design belongs to document uploads, which are
-not built yet.
+and no failed requests. Document uploads are not part of this test.
 
 ### Settings
 

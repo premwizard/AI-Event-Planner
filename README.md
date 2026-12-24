@@ -1,7 +1,7 @@
 # Event Planner Copilot
 
 A web app for event planners: keep past events, price a new one from them, save the price you
-offered the client, and follow the event from first inquiry to completion.
+offered the client, compare what vendors quote, and follow the event from first inquiry to completion.
 
 The API and the web app work today.
 
@@ -18,7 +18,12 @@ All of this is in the API and the web app:
 - Markup, flat fee or percent fee, and client tax
 - Numbered client quotes that never change once saved, with a client-safe view for printing
 
-Not built yet: vendor quote upload and comparison, contract search and the assistant.
+- Vendor quotes from a PDF, pasted text or typing. AI fills in a draft with the place in the
+  document each amount came from, and nothing counts before you have checked it
+- Quotes for the same service side by side, with what is missing, what is paid twice and what
+  similar past events cost. The vendors you choose go into the event's price
+
+Not built yet: contract search and the assistant.
 
 ## Quick start
 
@@ -34,13 +39,20 @@ uv run alembic upgrade head
 uv run uvicorn app.main:create_app --factory --reload
 ```
 
+In a second terminal, also in `backend/`, start the worker, which reads uploaded quotes:
+
+```sh
+uv run python -m app.jobs.worker
+```
+
 The API listens on port 8000. `/health` reports that the process is up, `/ready` that it can
 reach the database, and `/docs` shows the interactive API reference.
 
 To see the app with sample data and no accounts, run `npm ci` and then `npm run demo` in `frontend/`.
 
 The values in `.env.example` are enough to start the API and run the tests. No outside account or
-key is needed.
+key is needed. With a free Gemini key the worker also fills in vendor quotes; see
+[Reading quotes with AI](docs/setup.md#reading-quotes-with-ai).
 
 ## Commands
 
@@ -49,12 +61,14 @@ Run these in `backend/`.
 | Command | What it does |
 |---|---|
 | `uv run uvicorn app.main:create_app --factory --reload` | Start the API |
+| `uv run python -m app.jobs.worker` | Start the worker that reads documents |
 | `uv run alembic upgrade head` | Apply database migrations |
 | `uv run pytest` | Run the tests |
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
 | `uv run python scripts/check_file_length.py` | Fail on source files over 300 lines |
 | `uv run python tests/load/run.py` | Measure response times with 50 users |
+| `uv run python -m evals.quotes.run` | Check the AI's reading of six sample quotes; needs a key |
 
 ## Structure
 
@@ -68,6 +82,9 @@ event-planner/
       schemas/      request and response shapes
       services/     business rules and queries
       routers/      HTTP endpoints
+      jobs/         the queue and the worker that reads documents
+      ai/           the AI model, its instructions and the shape of its answer
+    evals/          sample quotes with known answers, for the real AI service
     migrations/     Alembic migrations
     scripts/        repository checks
     tests/

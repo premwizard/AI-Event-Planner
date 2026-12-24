@@ -82,7 +82,7 @@ export function QuoteForm({ eventId, quote, documentId, onActive, children }: Qu
 
   const otherCurrency = quote?.problems.find((problem) => problem.code === "other_currency");
   return (
-    <div onFocus={focused}>
+    <div onFocus={focused} className="clear-of-bar">
       {otherCurrency && <p className="mb-3"><span className="mark mx-0! font-bold">{otherCurrency.message}</span></p>}
       <CheckedForm onSubmit={() => submit(true)} attempt={attempt} serverError={refused}>
         <Pair name="vendor_name">

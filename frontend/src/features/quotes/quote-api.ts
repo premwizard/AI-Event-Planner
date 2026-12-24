@@ -93,7 +93,7 @@ export function useSelectQuote() {
   return useMutation({
     mutationFn: ({ id, selected }: { id: string; selected: boolean }) =>
       apiFetch<VendorQuote>(`${quoteUrl(id)}/selected`, { method: "PUT", body: { selected } }),
-    // Waited for, so the box and the sums below it change together.
+    // Waited for, so the choice stays pending until the new price is here.
     onSuccess: changed,
   });
 }

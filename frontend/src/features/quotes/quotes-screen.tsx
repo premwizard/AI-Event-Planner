@@ -99,7 +99,8 @@ function CategoryQuotes({ eventId, category, readOnly }: CategoryQuotesProps) {
   const { data: comparison, error, refetch, isFetching } = useComparison(eventId, category);
   const price = usePriceQuery(eventId);
   const select = useSelectQuote();
-  const [saving, setSaving] = useState<string | null>(null);
+  // Choices on their way to the API. Shown at once, and taken back when saving fails.
+  const [pending, setPending] = useState<Record<string, boolean>>({});
 
   if (!comparison) {
     return (
@@ -115,15 +116,18 @@ function CategoryQuotes({ eventId, category, readOnly }: CategoryQuotesProps) {
   if (comparison.quotes.length === 0) return <NoQuotes comparison={comparison} />;
 
   function choose(id: string, selected: boolean) {
-    setSaving(id);
-    select.mutate({ id, selected }, { onSettled: () => setSaving(null) });
+    setPending((now) => ({ ...now, [id]: selected }));
+    const settle = () =>
+      setPending((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== id)));
+    // Not mutate(), which forgets the first of two quick choices.
+    select.mutateAsync({ id, selected }).then(settle, settle);
   }
   return (
-    <>
+    <div className="clear-of-bar">
       <ComparisonTable
         eventId={eventId}
         comparison={comparison}
-        saving={saving}
+        pending={pending}
         readOnly={readOnly}
         onSelect={choose}
       />
@@ -133,7 +137,7 @@ function CategoryQuotes({ eventId, category, readOnly }: CategoryQuotesProps) {
       {price.data && !readOnly && (
         <ChosenBar eventId={eventId} comparison={comparison} price={price.data} busy={select.isPending} />
       )}
-    </>
+    </div>
   );
 }
 

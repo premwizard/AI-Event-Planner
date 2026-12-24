@@ -34,7 +34,8 @@ export function ChosenBar({ eventId, comparison, price, busy }: ChosenBarProps) 
       aria-busy={busy}
       className="sticky bottom-0 z-4 -mx-gutter mt-8 flex flex-wrap items-center gap-x-10 gap-y-3 border-t-2 border-ink bg-page px-gutter py-3"
     >
-      <dl aria-live="polite" className="flex gap-x-10 max-narrow:w-full max-narrow:justify-between max-narrow:gap-x-3">
+      {/* Faint while a choice is being saved, because the sums are still those before it. */}
+      <dl aria-live="polite" className="in-aria-busy:opacity-50 flex gap-x-10 max-narrow:w-full max-narrow:justify-between max-narrow:gap-x-3">
         <Amount name={CATEGORY_NAMES[category]}>
           {before && (
             <s className="mr-2 text-lead font-medium text-pencil max-narrow:hidden">
