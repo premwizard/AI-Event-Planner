@@ -54,7 +54,7 @@ export function DocumentScreen({ eventId, documentId }: { eventId: string; docum
   return (
     <>
       <EventLine eventId={eventId} />
-      <div className="pt-4">
+      <div className="pt-6">
         {(gone || !document) && error && !isRedirecting(error) ? (
           <LoadProblem
             what="document"
@@ -150,7 +150,7 @@ function FailedDocument({ eventId, document }: { eventId: string; document: Docu
     return (
       <div ref={screen}>
         <EventLine eventId={eventId} />
-        <h1 className="my-4">Type in the quote</h1>
+        <h1 className="mt-6 mb-4">Type in the quote</h1>
         <ReviewLayout eventId={eventId} document={document} quote={null}>
           <span {...LEAVES_PAGE}><Button look="plain" onClick={() => show(false)}>Cancel</Button></span>
         </ReviewLayout>

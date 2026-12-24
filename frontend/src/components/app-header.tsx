@@ -19,9 +19,9 @@ interface AppHeaderProps {
 export function AppHeader({ businessName = "" }: AppHeaderProps) {
   const pathname = usePathname();
   return (
-    <header className="flex min-h-14 items-center gap-6 border-b border-rule px-gutter max-narrow:gap-4">
+    <header className="flex min-h-14 items-center gap-10 border-b border-rule px-gutter max-narrow:gap-4">
       {/* A long name is cut short so that the pages always stay reachable on a phone. */}
-      <span className="mr-auto min-w-0 truncate font-narrow text-lead font-bold">
+      <span className="min-w-0 truncate max-narrow:mr-auto font-narrow text-lead font-bold">
         {businessName && (
           <Link href={HOME_PATH} title={businessName} className="py-2">
             {businessName}
@@ -37,8 +37,8 @@ export function AppHeader({ businessName = "" }: AppHeaderProps) {
               href={href}
               aria-current={current ? "page" : undefined}
               className={classNames(
-                "border-y-3 border-transparent py-2.5 hover:text-plum",
-                current && "border-b-ink",
+                "border-y-3 border-transparent py-3.5 hover:text-plum",
+                current && "border-b-ink font-bold",
               )}
             >
               {name}

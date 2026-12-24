@@ -54,6 +54,8 @@ Condensed is for names, dates and totals. Regular width is for sentences and fie
 
 ## Components
 
+**Finding things.** Every page of an event starts with the same menu: Overview, Price, Vendor quotes, Documents, with the way back to all events above it. A finished event lists only the parts it has. Lists have a find field. Columns and marks are named once, above the list.
+
 **Run-up line.** All events share one axis, from 14 days back to six months ahead, so clashing dates show. Tasks are open circles; late tasks are red diamonds left of today. The line is dotted until the event is booked.
 
 **Day block.** Plum, condensed. Outlined instead once the date has passed.

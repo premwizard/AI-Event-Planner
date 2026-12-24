@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/button";
+import { FindField } from "@/components/find-field";
 import { Notice } from "@/components/notice";
 import { PageHeading } from "@/components/page-heading";
 import { TextLink } from "@/components/text-link";
@@ -13,6 +14,7 @@ import { useToday } from "@/lib/use-today";
 import { EventWall } from "./event-wall";
 import { NEW_EVENT_PATH } from "./event-queries";
 import { MonthNames } from "./lane";
+import { Legend } from "./legend";
 import { LoadingRows } from "./loading-rows";
 import { useOverview } from "./use-overview";
 
@@ -20,6 +22,7 @@ export function EventsScreen() {
   const today = useToday();
   const overview = useOverview(today);
   const events = overview.data?.pages.flatMap((page) => page.items);
+  const [finding, setFinding] = useState("");
   const wall = useRef<HTMLDivElement>(null);
   // A failed next page has its own message below the events. Trying a new day again clears its
   // error, but the message stays until the day is here, or the pressed button would vanish.
@@ -40,9 +43,11 @@ export function EventsScreen() {
   return (
     <>
       <PageHeading action={<TextLink look="alt" href={NEW_EVENT_PATH}>New event</TextLink>}>
-        <span className="sr-only">Events, </span>
-        {/* Holds the line until the browser knows the date, so the page does not jump. */}
-        {today ? formatDay(today, "weekday") : "\u00a0"}
+        Events{" "}
+        <span className="ml-2 text-lead font-medium whitespace-nowrap text-pencil max-narrow:ml-0 max-narrow:block">
+          {/* Holds the line until the browser knows the date, so the page does not jump. */}
+          {today ? formatDay(today, "weekday") : "\u00a0"}
+        </span>
       </PageHeading>
       {events && outdated && (
         <div className="flex flex-wrap items-center gap-x-4">
@@ -57,12 +62,22 @@ export function EventsScreen() {
           className="outline-none"
           style={{ "--month-lines": monthLines(today) } as CSSProperties}
         >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <FindField
+              label="Find an event"
+              placeholder="Find by name, client or stage"
+              value={finding}
+              onChange={setFinding}
+            />
+            <Legend />
+          </div>
           <MonthNames today={today} />
           {events ? (
             <EventWall
               events={events}
               pageCount={overview.data?.pages.length ?? 0}
               today={today}
+              finding={finding.trim()}
               hasMore={overview.hasNextPage}
               loadingMore={overview.isFetchingNextPage}
               moreError={overview.isFetchNextPageError ? overview.error : null}

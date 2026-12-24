@@ -14,7 +14,6 @@ import { CATEGORIES, CATEGORY_NAMES } from "@/lib/event-names";
 import { isRedirecting } from "@/lib/query";
 import { useMoney } from "@/lib/use-money";
 import { usePriceQuery, type EventRecord, type Price } from "./event-api";
-import { EventPapers } from "./event-papers";
 import { leftOut, lineCertainty, pastEventCount, priceCertainty } from "./ledger-words";
 
 const ROW = "grid grid-cols-[112px_minmax(0,1fr)_auto] items-baseline gap-x-4 max-narrow:grid-cols-[minmax(0,1fr)_auto]";
@@ -26,7 +25,7 @@ export function PriceLedger({ event, closed }: { event: EventRecord; closed: boo
   const { data: price, error, refetch, isFetching } = usePriceQuery(event.id);
   return (
     <section aria-labelledby="money">
-      <LedgerHead title="Vendors and budget" eventId={event.id} closed={closed} />
+      <h2 id="money">Vendors and budget</h2>
       {price ? (
         <PriceLines price={price} eventId={event.id} closed={closed} />
       ) : error && !isRedirecting(error) ? (
@@ -40,15 +39,6 @@ export function PriceLedger({ event, closed }: { event: EventRecord; closed: boo
         </div>
       )}
     </section>
-  );
-}
-
-function LedgerHead({ title, eventId, closed }: { title: string; eventId: string; closed: boolean }) {
-  return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-      <h2 id="money">{title}</h2>
-      <EventPapers eventId={eventId} closed={closed} />
-    </div>
   );
 }
 
@@ -120,7 +110,7 @@ export function FinalLedger({ event, action }: { event: EventRecord; action: Rea
   const paid = CATEGORIES.filter((category) => event.costs[category] !== undefined);
   return (
     <section aria-labelledby="money">
-      <LedgerHead title="What it cost" eventId={event.id} closed />
+      <h2 id="money">What it cost</h2>
       <dl className="mt-4 border-t-2 border-ink">
         {paid.map((category) => (
           <Line key={category} name={CATEGORY_NAMES[category]}>

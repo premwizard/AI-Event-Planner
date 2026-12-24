@@ -59,6 +59,9 @@ export function AssistantPanel({ assistant }: { assistant: AssistantState }) {
         onScroll={handleScroll}
         className="grid min-h-0 flex-1 grid-cols-[minmax(0,44rem)] content-start gap-4 overflow-y-auto overscroll-contain p-6 [overflow-wrap:anywhere] focus-visible:-outline-offset-3 max-aside:px-gutter"
       >
+        {data && !closed && runs.length === 0 && !here && search.words === null && (
+          <Intro ready={data.ready} documents={data.documents} />
+        )}
         {data ? (
           runs.map((run) => (
             <RunView
@@ -102,7 +105,7 @@ export function AssistantPanel({ assistant }: { assistant: AssistantState }) {
           <SearchView eventId={eventId} search={search} documents={data.documents} />
         )}
         {data?.documents === 0 && !closed && (
-          <p><TextLink href={documentsPath(eventId)}>Add a contract</TextLink></p>
+          <p><TextLink look="alt" href={documentsPath(eventId)}>Add a contract</TextLink></p>
         )}
       </div>
       {searchable && !closed && (
@@ -125,6 +128,19 @@ export function Announcer({ assistant }: { assistant: AssistantState }) {
   const heard =
     writingHeard(question.writing, documents) || said || searchHeard(search, documents);
   return <p role="status" className="sr-only">{heard}</p>;
+}
+
+/** What the empty panel is for. Gone after the first question. */
+function Intro({ ready, documents }: { ready: boolean; documents: number }) {
+  if (ready) {
+    return (
+      <p>
+        Ask about this event, its price, vendor quotes or contracts. You approve every change before it is
+        saved.
+      </p>
+    );
+  }
+  return <p>{documents > 0 ? "Search this event's contracts and notes." : "Add a contract or a note, then search it here."}</p>;
 }
 
 function Loading() {

@@ -106,6 +106,22 @@ describe("EventsScreen", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  it("finds events by name, client or stage, and says when none fits", async () => {
+    reply.mockResolvedValue(page([late, { ...fine, client_name: "Petra" }], "next"));
+    renderApp(<EventsScreen />);
+    await screen.findByRole("link", { name: "Okonkwo wedding" });
+    const find = screen.getByRole("searchbox", { name: "Find an event" });
+    await userEvent.type(find, "petra BOOKED");
+    expect(screen.getByRole("link", { name: "Bauer anniversary" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Okonkwo wedding" })).not.toBeInTheDocument();
+    expect(screen.getByText("Only the events loaded so far were searched.")).toBeVisible();
+    await userEvent.clear(find);
+    await userEvent.type(find, "nobody");
+    expect(screen.getByText("No event fits “nobody”.")).toBeVisible();
+    await userEvent.clear(find);
+    expect(screen.getByRole("link", { name: "Okonkwo wedding" })).toBeVisible();
+  });
+
   it("offers the two first steps when there are no events", async () => {
     reply.mockResolvedValue(page([]));
     renderApp(<EventsScreen />);

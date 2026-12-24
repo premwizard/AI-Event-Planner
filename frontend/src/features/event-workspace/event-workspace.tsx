@@ -18,6 +18,7 @@ import { useToday } from "@/lib/use-today";
 import { CompletionForm } from "./completion-form";
 import { EditEvent } from "./edit-event";
 import { useEventQuery, usePriceQuery, type EventRecord } from "./event-api";
+import { EventNav } from "./event-nav";
 import { EventTitle } from "./event-title";
 import { FinalLedger, PriceLedger } from "./ledger";
 import { StageActions } from "./stage-actions";
@@ -58,7 +59,12 @@ function LoadedEvent({ event }: { event: EventRecord }) {
   const closed = event.stage === "completed" || event.stage === "cancelled";
   return (
     <AssistantBeside eventId={event.id} closed={closed}>
-      {(beside) => <EventView event={event} closed={closed} beside={beside} />}
+      {(beside) => (
+        <>
+          <EventNav eventId={event.id} event={event} current="overview" />
+          <EventView event={event} closed={closed} beside={beside} />
+        </>
+      )}
     </AssistantBeside>
   );
 }

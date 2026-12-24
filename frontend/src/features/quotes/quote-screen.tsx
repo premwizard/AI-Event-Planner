@@ -83,7 +83,7 @@ function LoadedQuote({ eventId, quote, readOnly }: LoadedQuoteProps) {
   return (
     <>
       <EventLine eventId={eventId} />
-      <h1 className="mt-4 mb-4 [overflow-wrap:anywhere]">
+      <h1 className="mt-6 mb-4 [overflow-wrap:anywhere]">
         {quote.status === "draft" && !readOnly ? "Check quote" : quote.vendor_name || "Unnamed vendor"}
       </h1>
       {quote.document_id ? (

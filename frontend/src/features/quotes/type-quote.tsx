@@ -9,7 +9,7 @@ export function TypeQuote({ eventId }: { eventId: string }) {
   return (
     <>
       <EventLine eventId={eventId} />
-      <h1 className="my-4">Type in a quote</h1>
+      <h1 className="mt-6 mb-4">Type in a quote</h1>
       <div className="max-w-[46rem]">
         <QuoteForm eventId={eventId} quote={null} documentId={null}>
           <TextLink look="plain" href={quotesPath(eventId)}>Cancel</TextLink>

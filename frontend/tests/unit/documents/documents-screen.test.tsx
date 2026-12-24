@@ -2,10 +2,9 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentsScreen } from "@/features/documents/documents-screen";
-import { PriceLedger } from "@/features/event-workspace/ledger";
 import { apiFetch } from "@/lib/api";
 import { ApiError, networkError } from "@/lib/api-error";
-import { eventWith, fakeApi, priceWith, renderInWorkspace } from "../../helpers/event-fakes";
+import { eventWith, fakeApi, renderInWorkspace } from "../../helpers/event-fakes";
 import { documentWith, page } from "../quotes/quote-fakes";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
@@ -34,10 +33,13 @@ const refuse = (error: () => Error) => () => {
   throw error();
 };
 
-it("is reached from the event, beside its quotes", async () => {
-  fakeApi({ "GET /events/e1/price": priceWith() });
-  renderInWorkspace(<PriceLedger event={eventWith()} closed={false} />);
-  expect(await link("Documents")).toHaveAttribute("href", "/events/e1/documents");
+it("has the menu of its event, with this part marked", async () => {
+  open([]);
+  expect(await link("Documents")).toHaveAttribute("aria-current", "page");
+  expect(await link("Overview")).toHaveAttribute("href", "/events/e1");
+  expect(await link("Price")).toHaveAttribute("href", "/events/e1/price");
+  expect(await link("Vendor quotes")).toHaveAttribute("href", "/events/e1/quotes");
+  expect(await link("All events")).toHaveAttribute("href", "/events");
 });
 
 describe("the list", () => {

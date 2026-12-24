@@ -43,6 +43,7 @@ export function AssistantBeside({ eventId, closed, children }: AssistantBesidePr
       {beside && (
         <aside aria-label="Assistant" className="border-l border-rule bg-wash">
           <div className="sticky top-0 flex h-[calc(100dvh-57px)] flex-col">
+            <h2 className="border-b border-rule px-6 pt-6 pb-3">Assistant</h2>
             <AssistantPanel assistant={assistant} />
           </div>
         </aside>
@@ -69,10 +70,10 @@ function Sheet({ assistant }: { assistant: AssistantState }) {
             aria-describedby={undefined}
             className="flex h-dvh flex-col bg-wash focus-visible:outline-0"
           >
-            <Radix.Title className="sr-only">Assistant</Radix.Title>
-            <Radix.Close asChild>
-              <Button look="plain" className="mt-2 mr-gutter self-end">Close</Button>
-            </Radix.Close>
+            <div className="flex items-center justify-between border-b border-rule px-gutter py-2">
+              <Radix.Title>Assistant</Radix.Title>
+              <Radix.Close asChild><Button look="plain">Close</Button></Radix.Close>
+            </div>
             <AssistantPanel assistant={assistant} />
           </Radix.Content>
         </Radix.Overlay>

@@ -27,7 +27,7 @@ export function MonthNames({ today }: { today: string }) {
       aria-hidden="true"
       className={classNames(ROW, "h-7 font-narrow text-[1rem] leading-none font-semibold text-pencil max-[1000px]:hidden")}
     >
-      <span />
+      <span className="self-start pt-1">Event</span>
       <div className="relative h-full">
         <span className="absolute top-1 pl-1.5 font-bold text-ink" style={{ left: `${axisPosition(0)}%` }}>
           Today
@@ -40,6 +40,7 @@ export function MonthNames({ today }: { today: string }) {
             </span>
           ))}
       </div>
+      <span className="self-start pt-1 text-right">Client price</span>
     </div>
   );
 }

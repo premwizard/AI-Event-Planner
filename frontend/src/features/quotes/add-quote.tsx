@@ -16,7 +16,7 @@ export function AddQuote({ eventId }: { eventId: string }) {
   return (
     <>
       <EventLine eventId={eventId} />
-      <h1 className="mt-4">Add a quote</h1>
+      <h1 className="mt-6">Add a quote</h1>
       <SendDocument
         eventId={eventId}
         userId={session.userId}

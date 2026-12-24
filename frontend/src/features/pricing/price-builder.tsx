@@ -10,7 +10,7 @@ import type { PastEvents } from "./evidence-table";
 import { nextStep } from "./next-step";
 import { PriceConflict } from "./price-conflict";
 import { findGaps, readCharge } from "./price-draft";
-import { PriceLine } from "./price-line";
+import { PriceLine, ROW } from "./price-line";
 import { PriceTotals } from "./price-totals";
 import type { EventOut, PriceLineDetail, PriceOut } from "./pricing-queries";
 import { useLivePrice, useSuggestions } from "./use-live-price";
@@ -105,7 +105,14 @@ export function PriceBuilder({ event, saved, userId }: PriceBuilderProps) {
           }}
         />
       )}
-      <div className="mt-4 border-t-2 border-ink">
+      {/* Every field already has its full name for screen readers. */}
+      <div aria-hidden="true" className={`${ROW} mt-4 h-7 items-start! text-pencil max-aside:hidden`}>
+        <span>Service</span>
+        <span className="px-6">Past events</span>
+        <span className="text-right">This event</span>
+        <span>Based on</span>
+      </div>
+      <div className="border-t-2 border-ink max-aside:mt-4">
         {CATEGORIES.map((category) => {
           const priced = lineOf(price.lines, category);
           const removed = !priced && !readOnly && needed.removed.includes(category);

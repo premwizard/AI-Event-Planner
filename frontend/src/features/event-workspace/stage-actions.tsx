@@ -88,13 +88,13 @@ export function StageActions({ event, canComplete, completeIsMain }: StageAction
     );
   }
   return (
-    <div ref={row} className="mt-1 flex min-h-target flex-wrap items-center gap-x-4">
+    <div ref={row} className="mt-3 flex min-h-target flex-wrap items-center gap-x-4">
       {/* A plain link, because Next.js links change the address without telling the page. */}
       {canComplete && (
         <a href="#complete" className={ACTION_LOOKS[completeIsMain ? "go" : "plain"]}>Complete event</a>
       )}
       {next && (
-        <Button look="plain" busy={move.isPending && "Moving"} onClick={() => moveOn(next)}>
+        <Button busy={move.isPending && "Moving"} onClick={() => moveOn(next)}>
           Move to {STAGE_NAMES[next]}
         </Button>
       )}

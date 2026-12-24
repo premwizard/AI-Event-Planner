@@ -4,19 +4,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/button";
 import { Notice } from "@/components/notice";
 import { TextLink } from "@/components/text-link";
-import { eventPath } from "@/features/events/event-queries";
+import { EventNav } from "@/features/event-workspace/event-nav";
 import { ApiError, messageFor } from "@/lib/api-error";
-import { formatDay } from "@/lib/dates";
-import { ACTIVE_STAGES, CATEGORIES, CATEGORY_NAMES, STAGE_NAMES } from "@/lib/event-names";
+import { CATEGORIES, CATEGORY_NAMES } from "@/lib/event-names";
 import { isRedirecting } from "@/lib/query";
 import { HOME_PATH } from "@/lib/return-path";
 import { useSession } from "@/lib/session";
-import { useMoney } from "@/lib/use-money";
 import { EarlierQuotes } from "./earlier-quotes";
 import { PriceBuilder } from "./price-builder";
 import { ROW } from "./price-line";
 import { eventQuery, priceQuery, type EventOut } from "./pricing-queries";
-import { countOf } from "./wording";
 
 export function PriceScreen({ eventId }: { eventId: string }) {
   const { session } = useSession();
@@ -38,9 +35,9 @@ export function PriceScreen({ eventId }: { eventId: string }) {
   }
 
   return (
-    <div className="mx-auto max-w-[1344px] pt-6 max-aside:pb-32">
-      <EventLine eventId={eventId} event={event.data} />
-      <div className="relative mt-4">
+    <div className="max-w-[1344px] max-aside:pb-32">
+      <EventNav eventId={eventId} event={event.data} current="price" />
+      <div className="relative mt-6">
         <h1>Price</h1>
         {failure && !isRedirecting(failure) ? (
           <div className="pt-s6">
@@ -76,24 +73,6 @@ export function PriceScreen({ eventId }: { eventId: string }) {
   );
 }
 
-function EventLine({ eventId, event }: { eventId: string; event: EventOut | undefined }) {
-  const { format } = useMoney();
-  if (!event) return <p className="min-h-6" />;
-  const closed = !ACTIVE_STAGES.includes(event.stage);
-  const guests = countOf(format(String(event.guest_count)), "guest");
-  return (
-    <p className="flex min-h-6 flex-wrap items-baseline gap-x-4 gap-y-1">
-      <TextLink href={eventPath(eventId)} className="font-bold [overflow-wrap:anywhere]">
-        {event.name}
-      </TextLink>
-      <span className="text-pencil">
-        {formatDay(event.event_date, "weekday")}, {guests}
-      </span>
-      {closed && <span className="font-bold">{STAGE_NAMES[event.stage]}</span>}
-    </p>
-  );
-}
-
 /** The real lines, still without numbers, so nothing jumps when they arrive. */
 function LoadingPrice({ event }: { event: EventOut | undefined }) {
   const names = event
@@ -102,7 +81,7 @@ function LoadingPrice({ event }: { event: EventOut | undefined }) {
   return (
     <>
       <p role="status" className="sr-only">Loading the price</p>
-      <div aria-hidden="true" className="mt-4 border-t-2 border-ink">
+      <div aria-hidden="true" className="mt-4 border-t-2 border-ink aside:mt-11">
         {names.map((name, index) => (
           <div key={index} className={`${ROW} min-h-[84px] border-b border-rule`}>
             {name ? <p className="font-narrow text-[1.375rem] font-bold">{name}</p> : <Ghost />}

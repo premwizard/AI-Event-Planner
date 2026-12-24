@@ -13,7 +13,7 @@ test("from a new account to a finished event", async ({ page }) => {
   // Today, so that it can also be finished.
   await addEvent(page, dayFromNow(0));
   const eventPage = page.url();
-  await page.goto(`${eventPage}/price`);
+  await page.getByRole("navigation", { name: "This event" }).getByRole("link", { name: "Price" }).click();
   await expect(page.getByRole("heading", { name: "Client price" })).toBeVisible();
 
   // Venue and catering are suggested. Music has no history, so it is asked for.
@@ -33,7 +33,11 @@ test("from a new account to a finished event", async ({ page }) => {
   const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
   expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
 
-  await page.goto(eventPage);
+  // The list finds it by its client, and the whole row opens it.
+  await page.goto("/events");
+  await page.getByLabel("Find an event").fill("meera");
+  await page.getByRole("listitem").filter({ hasText: "Meera and Ravi" }).click();
+  await page.waitForURL(eventPage);
   await page.getByRole("link", { name: "Complete event" }).click();
   // Three costs and the amount charged. Each press takes its own button away.
   const confirm = page.getByRole("button", { name: /^Confirm/ });

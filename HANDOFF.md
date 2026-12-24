@@ -39,9 +39,12 @@ into the API; Gemini free tier. Everything must be free to use.
 | 4. Search, MCP and assistant | Complete, reviewed. Never tried with a real Gemini key |
 | 5. Load test, sample data, docs, final check | Complete |
 
-Last full run, 25 December: 2,440 backend tests, 622 web tests and 24 browser tests pass. The load test meets its targets
+Last full run, 25 December: 2,440 backend tests, 624 web tests and 24 browser tests pass. The load test meets its targets
 with 50 users and 10 answers at a time ([results](docs/testing.md)).
 
+- On 25 December the owner found the interface hard to navigate. Every event page now has one menu (`event-nav.tsx`), both
+  lists have a find field, and the lists, price page and assistant say what they show. The mockups in `design/` are older than
+  this; `design/direction.md` is up to date. The find fields search only the events already loaded.
 - Accounts are in the app's own database. Supabase is no longer used; notes that mention it are out of date.
 - Files are stored in a local folder (`STORAGE_FOLDER`).
 - Postgres 15 or newer is required. Searching documents needs the pgvector extension; Postgres 18 was tested.
@@ -50,27 +53,37 @@ with 50 users and 10 answers at a time ([results](docs/testing.md)).
   before search existed. Quotes read before 24 December, 22:45 should be read again, because the
   currency rules changed.
 
-## Left running on the owner's Mac
+## Left on the owner's Mac
 
-Both are temporary and can be removed once the owner has finished looking:
-- the demo on ports 3100 (web) and 8100 (API)
-- its Postgres 18 server on 127.0.0.1:5418. Its data is in a temporary folder and will not last.
+The daily database was set up on 25 December: Postgres 18 with pgvector on port 5433, data in `~/postgres18`, log in
+`~/postgres18.log`. `backend/.env` points at it and has `EMBEDDING_MODEL`. It does not start by itself after a restart:
+
+```sh
+LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@18/bin/pg_ctl -D ~/postgres18 -o "-p 5433" -l ~/postgres18.log start
+```
+
+To start the demo, run this in `frontend/`:
+
+```sh
+PATH=/opt/homebrew/opt/postgresql@18/bin:$PATH DEMO_DATABASE_URL=postgresql://localhost:5433/event_planner_demo npm run demo -- --sample-ai
+```
+
+Homebrew's own `postgresql@18` service shows an error because it wants port 5432 too. It holds other databases; leave it.
 
 The daily Postgres 14 on port 5432 still has `event_planner_test`, `event_planner_t4_test`, `event_planner_t5_test`,
-`event_planner_t7_test`, `event_planner_load` and `event_planner_demo` from 24 December. Check whether `backend/.env` uses one
-before dropping them. That server is too old for the app.
+`event_planner_t7_test`, `event_planner_load` and `event_planner_demo` from 24 December. `backend/.env` no longer uses them, so
+the owner can drop them. That server also holds other projects' databases.
 
 ## Next steps
 
 Nothing is half finished. Start a new session for each new feature.
 
-1. **Set up the daily database:** `brew install pgvector`, a Postgres 18 server, `EMBEDDING_MODEL` in `backend/.env`, then the
-   migration ([setup](docs/setup.md)).
-2. **The owner looks at the app** (demo, below) and decides on the list at the end of this file.
-3. **Try a real Gemini key.** Put it in `backend/.env` and run in `backend/`: `uv run python -m evals.quotes.run` and
+1. **The owner looks at the app** (demo, below) and decides on the list at the end of this file.
+2. **Try a real Gemini key.** Put it in `backend/.env` and run in `backend/`: `uv run python -m evals.quotes.run` and
    `uv run python -m evals.assistant.run`. Each takes several minutes on the free tier.
-4. **The owner commits the work.**
-5. Later products: a property manager assistant, then an assistant for local businesses.
+3. **The owner commits the work.**
+4. The property manager assistant is a product of its own in `property-manager/`, beside this folder. It has its own
+   `HANDOFF.md`; continue it from there. An assistant for local businesses follows.
 
 ## Where things are
 
@@ -122,7 +135,8 @@ Reading vendor quotes and the assistant need a Gemini key; reading any document 
 - Large attacks need protection in front of the app. During one, an owner on a new network can be locked out.
 - Behind a proxy, uvicorn needs `--forwarded-allow-ips`. Inline scripts are still allowed by the content security policy.
 - `/docs` and `/openapi.json` can be read without signing in.
-- Known vulnerabilities in the dependencies were not checked.
+- Dependencies were checked on 25 December. Only Pillow has a known problem (CVE-2026-137940, no fixed release yet), in a part
+  the app does not use. Check again before going online.
 - Google may use what is sent to the free Gemini tier, so use sample data only.
 
 **Prices**

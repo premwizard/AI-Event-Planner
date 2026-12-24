@@ -49,6 +49,17 @@ describe("the list", () => {
     expect(screen.queryByRole("button", { name: "Show earlier events" })).not.toBeInTheDocument();
   });
 
+  it("finds a past event by name, type or year", async () => {
+    const older = pastEvent({ id: "p2", name: "Rao dinner", event_type: "corporate", event_date: "2024-05-01" });
+    fakeApi({ "GET /events": none, "GET /past-events": { items: [pastEvent(), older], next_cursor: null } });
+    renderInWorkspace(<PastEventsScreen />);
+    await type("Find a past event", "corporate 2024");
+    expect(screen.getByRole("link", { name: "Rao dinner" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Sharma wedding" })).not.toBeInTheDocument();
+    await type("Find a past event", "x");
+    expect(screen.getByText("No past event fits “corporate 2024x”.")).toBeVisible();
+  });
+
   it("points an empty workspace to the import", async () => {
     fakeApi({ "GET /past-events": none, "GET /events": none });
     renderInWorkspace(<PastEventsScreen />);

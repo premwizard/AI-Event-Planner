@@ -71,7 +71,10 @@ describe("stage", () => {
     expect(await screen.findByText("Cancelled")).toBeVisible();
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
     expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["Delete event"]);
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    // Only the ways out. Nothing leads to papers this event never had.
+    await waitFor(() =>
+      expect(screen.getAllByRole("link").map((one) => one.textContent)).toEqual(["All events", "Overview"]),
+    );
   });
 
   it("says so when a move is refused", async () => {

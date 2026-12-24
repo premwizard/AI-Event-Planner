@@ -43,7 +43,7 @@ export function QuotesScreen({ eventId, wanted }: QuotesScreenProps) {
   return (
     <>
       <EventLine eventId={eventId} />
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <h1>Vendor quotes</h1>
         {open && <TextLink look="alt" href={newQuotePath(eventId)}>Add a quote</TextLink>}
       </div>

@@ -29,7 +29,7 @@ export function DocumentText({ eventId, documentId }: { eventId: string; documen
 
   return (
     <>
-      <EventLine eventId={eventId} />
+      <EventLine eventId={eventId} part="documents" />
       {missing ? (
         <Problem title={isGone(missing) ? "This document was removed" : "No such document"} eventId={eventId} />
       ) : document?.status === "failed" ? (
@@ -50,7 +50,7 @@ export function DocumentText({ eventId, documentId }: { eventId: string; documen
           </Notice>
         </div>
       ) : (
-        <div className="pt-4">
+        <div className="pt-6">
           {document && <h1 className="mb-4 [overflow-wrap:anywhere]">{document.filename}</h1>}
           <LoadingLines label={document ? "Reading the document" : "Loading the document"} rows={5} />
         </div>

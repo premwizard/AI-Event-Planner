@@ -11,6 +11,10 @@ import { eventPath, pricePath } from "./event-queries";
 import { LANE, ROW, TodayLine } from "./lane";
 import { RunUpMarks } from "./run-up-marks";
 
+/** Pressing anywhere in the row opens the event. The row's other links lie above it. */
+const WHOLE_ROW = "after:absolute after:inset-0 after:z-1";
+const ABOVE_ROW = "relative z-2";
+
 interface EventRowProps {
   event: OverviewItem;
   today: string;
@@ -25,11 +29,11 @@ export function EventRow({ event, today, mostUrgent = false }: EventRowProps) {
   const guests = `${format(String(event.guest_count))} ${event.guest_count === 1 ? "guest" : "guests"}`;
 
   return (
-    <li className={classNames(ROW, "border-t border-rule first:border-t-2 first:border-ink")}>
+    <li className={classNames(ROW, "group relative border-t border-rule first:border-t-2 first:border-ink")}>
       {/* The outlined day of a finished event reaches into this column. */}
       <div className={classNames("min-w-0 py-3", over && "min-[1001px]:pr-14")}>
         <h3 className="mr-2 inline-block font-narrow text-[1.375rem] leading-[1.15] font-bold [overflow-wrap:anywhere]">
-          <Link href={eventPath(event.id)} data-event={event.id} className="hover:text-plum hover:underline">
+          <Link href={eventPath(event.id)} data-event={event.id} className={`${WHOLE_ROW} group-hover:text-plum hover:underline`}>
             {event.name}
           </Link>
         </h3>
@@ -71,7 +75,7 @@ function Price({ event, booked }: { event: OverviewItem; booked: boolean }) {
     <TextLink
       href={pricePath(event.id)}
       aria-label={`Build price for ${event.name}`}
-      className="text-body whitespace-nowrap"
+      className={`${ABOVE_ROW} text-body whitespace-nowrap`}
     >
       Build price
     </TextLink>
@@ -89,17 +93,17 @@ function NextStep({ event, today, mostUrgent = false }: EventRowProps) {
   return (
     <>
       {over && !mostUrgent && (
-        <p className="mt-0.5"><TextLink href={action.href}>{action.label}</TextLink></p>
+        <p className="mt-0.5"><TextLink href={action.href} className={ABOVE_ROW}>{action.label}</TextLink></p>
       )}
       {!over && task && (
         <p className="mt-0.5 [overflow-wrap:anywhere]">
-          {linked ? <TextLink href={eventPath(event.id)}>{task.title}</TextLink> : task.title}
+          {linked ? <TextLink href={eventPath(event.id)} className={ABOVE_ROW}>{task.title}</TextLink> : task.title}
           {due && ", "}
           {due && <span className={classNames("whitespace-nowrap", due.late && "font-bold text-late")}>{due.text}</span>}
         </p>
       )}
       {mostUrgent && (
-        <TextLink look="go" href={action.href} className="mt-2">{action.label}</TextLink>
+        <TextLink look="go" href={action.href} className={`${ABOVE_ROW} mt-2`}>{action.label}</TextLink>
       )}
     </>
   );

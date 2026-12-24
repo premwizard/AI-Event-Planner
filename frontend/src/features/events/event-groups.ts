@@ -1,4 +1,6 @@
 import type { Schemas } from "@/lib/api";
+import { EVENT_TYPE_NAMES, STAGE_NAMES } from "@/lib/event-names";
+import { matchesWords } from "@/lib/find";
 import { daysUntil, formatDay, parseDay } from "@/lib/dates";
 import { completePath, eventPath, pricePath } from "./event-queries";
 
@@ -24,6 +26,13 @@ export function groupEvents(events: OverviewItem[], today: string): EventGroups 
     ],
     onTrack: unique.filter((event) => !event.needs_attention),
   };
+}
+
+/** The events that fit what was typed in the find field. */
+export function findEvents(events: OverviewItem[], typed: string): OverviewItem[] {
+  return events.filter(({ name, client_name, stage, event_type }) =>
+    matchesWords(typed, [name, client_name, STAGE_NAMES[stage], EVENT_TYPE_NAMES[event_type]]),
+  );
 }
 
 export function isOver(event: OverviewItem, today: string): boolean {

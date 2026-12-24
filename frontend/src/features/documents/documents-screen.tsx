@@ -43,8 +43,8 @@ function Documents({ eventId, userId }: { eventId: string; userId: string }) {
 
   return (
     <>
-      <EventLine eventId={eventId} />
-      <div ref={opener} className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <EventLine eventId={eventId} part="documents" />
+      <div ref={opener} className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <h1>Documents</h1>
         {open && !failed && !adding && <Button onClick={() => setAdding(true)}>Add a document</Button>}
       </div>
@@ -90,7 +90,12 @@ function Documents({ eventId, userId }: { eventId: string; userId: string }) {
               ))}
             </ul>
           ) : (
-            !adding && <p className="mt-6 text-lead">{open ? "No documents yet." : "No documents."}</p>
+            !adding && (
+              <div className="mt-6 max-w-[34rem]">
+                <p className="text-lead">{open ? "No documents yet." : "No documents."}</p>
+                {open && <p className="mt-1 text-pencil">Add contracts and notes to search them from the assistant.</p>}
+              </div>
+            )
           )}
         </>
       ) : (
