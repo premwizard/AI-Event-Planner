@@ -94,8 +94,8 @@ describe("a quote that changed elsewhere", () => {
     await userEvent.type(await field("Your notes"), "Mine");
     await userEvent.click(await button("Confirm quote"));
     await screen.findByText("This quote has changed");
-    // Nothing is said about lines, because this planner's are untouched.
-    expect(screen.queryByText(/lines/i)).not.toBeInTheDocument();
+    // Only what both changed is named.
+    expect(screen.getByText(/changed there too/)).toHaveTextContent("The notes were changed there too.");
     await userEvent.click(await button("Keep my changes"));
     await userEvent.click(await button("Confirm quote"));
     await waitFor(() => expect(sent.sent(SAVE)[1]).toMatchObject({

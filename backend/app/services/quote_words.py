@@ -50,6 +50,20 @@ NAMED_DATES = (
 )
 
 
+def _cuts_word(text: str, place: int) -> bool:
+    """Whether this place has a letter on both sides, in any script."""
+    # Invisible characters are looked through. Vowel signs belong to the letter before them.
+    before = next((c for c in reversed(text[:place]) if unicodedata.category(c) != "Cf"), " ")
+    after = next((c for c in text[place:] if unicodedata.category(c) != "Cf"), " ")
+    return unicodedata.category(before)[0] in "LM" and unicodedata.category(after)[0] in "LM"
+
+
+def _whole_line(text: str, match: re.Match) -> bool:
+    start, end = text.rfind("\n", 0, match.start()) + 1, text.find("\n", match.end())
+    around = text[start : match.start()] + text[match.end() : end if end >= 0 else None]
+    return not around.strip()
+
+
 def find_words(words: str, claimed_page: int, pages: list[PageText]) -> tuple[int, str] | None:
     """The page and its exact text, whatever the spacing. None when no page says it."""
     parts = words[:LONGEST_WORDS].split()
@@ -58,13 +72,18 @@ def find_words(words: str, claimed_page: int, pages: list[PageText]) -> tuple[in
     pattern = re.compile(r"\s+".join(re.escape(part) for part in parts), re.IGNORECASE)
     # The claimed page first: the same words can stand on several.
     for page in sorted(pages, key=lambda page: page.number != claimed_page):
-        cutting = None
-        for match in pattern.finditer(page.text):
-            if cutting is None:
-                cutting = inside_numbers(page.text)
-            # "4,800.00" is not what a page with 14,800.00 says.
-            if match.start() not in cutting and match.end() not in cutting:
-                return page.number, match.group()
+        text, matches = page.text, list(pattern.finditer(page.text))
+        cutting = inside_numbers(text) if matches else set()
+        # "4,800.00" is not what a page with 14,800.00 says, nor "total" one with "Subtotal".
+        whole = [
+            match
+            for match in matches
+            if not any(place in cutting or _cuts_word(text, place) for place in match.span())
+        ]
+        if whole:
+            # A line of its own first: "Total 400.00" can also stand in "Sub Total 400.00".
+            best = next((match for match in whole if _whole_line(text, match)), whole[0])
+            return page.number, best.group()
     return None
 
 

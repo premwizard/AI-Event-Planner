@@ -38,6 +38,18 @@ def test_neighbouring_numbers_are_never_joined(gap, page, right_first):
     assert ["45000", "12000"] in rows(data)
 
 
+@pytest.mark.parametrize("mark", [",", "."])
+def test_a_mark_may_be_moved_under_the_digit_before_it(mark):
+    # As San Francisco and Futura do after a 7.
+    data = content_pdf(f"BT /F1 12 Tf 50 700 Td [(5{mark}887) 139 ({mark}939)] TJ ET")
+    assert read(data).split() == [f"5{mark}887{mark}939"]
+
+
+def test_overlapping_digits_are_not_joined():
+    data = content_pdf("BT /F1 12 Tf 50 700 Td [(45000) 139 (12000)] TJ ET")
+    assert read(data).split() == ["45000", "12000"]
+
+
 def test_a_table_below_a_letterhead_keeps_its_rows():
     columns = [(50, "Hall Dinner Staff"), (200, "45,000 12,000 8,000"), (300, "2 180 8")]
     pieces = [
@@ -161,11 +173,22 @@ def test_a_logo_beside_a_short_quote_is_not_an_unread_page():
     assert unread(([(50, 700, "Hall hire 45,000")], (80, 60))) == []
 
 
-@pytest.mark.parametrize("pieces", [(), FOOTER])
+STAMP = [(50, 20, "Scanned 24.12.2026 at 10:33, page 1 of 3, call +91 98765 43210")]
+
+
+@pytest.mark.parametrize("pieces", [(), FOOTER, STAMP])
 def test_a_scan_is_refused_even_with_a_typed_footer(pieces):
     with pytest.raises(DocumentError) as caught:
         unread((pieces,), (pieces,))
     assert caught.value.code == "image_only"
+
+
+@pytest.mark.parametrize("amount", ["2,70,000", "45000", "45 000", "450.00", "1.234,50", "$45"])
+def test_a_short_quote_on_a_picture_is_read_and_marked(amount):
+    """All of it may have been read, or a price in the picture may be missing: so look at it."""
+    data = draw_pdf(lambda canvas: picture_page(canvas, [(50, 700, f"Grand total {amount}")]))
+    [page] = read_document(data, Limits())
+    assert (page.text.split(), page.unread) == (["Grand", "total", *amount.split()], True)
 
 
 def test_a_picture_inside_a_form_counts():

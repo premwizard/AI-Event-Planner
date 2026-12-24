@@ -91,27 +91,11 @@ function valuesOfLines(lines: LineDraft[]) {
   return typed.map((line) => [line.description, line.purpose, line.amount]);
 }
 
-const sameLines = (one: QuoteDraft, other: QuoteDraft) =>
+export const sameLines = (one: QuoteDraft, other: QuoteDraft) =>
   JSON.stringify(valuesOfLines(one.lines)) === JSON.stringify(valuesOfLines(other.lines));
 
 /** An empty row that was added is no change yet. */
 export const sameValues = (one: QuoteDraft, other: QuoteDraft) => valuesOf(one) === valuesOf(other);
-
-/** Both the planner and someone else changed the lines since `first`, and not to the same. */
-export const linesClash = (first: QuoteDraft, mine: QuoteDraft, newest: QuoteDraft) =>
-  !sameLines(first, mine) && !sameLines(first, newest) && !sameLines(mine, newest);
-
-/**
- * The newest saved values, with only what the planner changed since `first` on top. The lines count
- * as one value: a mix of two people's lines could name a cost twice, or not make either total.
- */
-export function mergeDrafts(first: QuoteDraft, mine: QuoteDraft, newest: QuoteDraft): QuoteDraft {
-  const names = Object.keys(mine) as (keyof QuoteDraft)[];
-  const changed = names.filter((name) =>
-    name === "lines" ? !sameLines(first, mine) : first[name] !== mine[name],
-  );
-  return { ...newest, ...Object.fromEntries(changed.map((name) => [name, mine[name]])) };
-}
 
 /** Writes every readable amount the way the fields do when they are left. */
 export function tidied(draft: QuoteDraft, currency: string): QuoteDraft {

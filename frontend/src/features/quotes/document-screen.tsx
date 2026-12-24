@@ -24,6 +24,7 @@ import { newQuotePath, quotePath, quotesPath } from "./quote-api";
 import { LoadProblem } from "./quote-screen";
 import { RemoveButton } from "./remove-button";
 import { ReviewLayout } from "./review-layout";
+import { returnedWork } from "./left-work";
 import { loadQuoteWork, workNames } from "./unsaved-work";
 
 /** Reading the same file again cannot help these. */
@@ -82,12 +83,15 @@ function Reading({ eventId, document }: { eventId: string; document: DocumentRec
   );
 }
 
+const hasTyped = (userId: string, name: string) =>
+  loadQuoteWork(userId, name) !== null || returnedWork(userId, name).length > 0;
+
 function FailedDocument({ eventId, document }: { eventId: string; document: DocumentRecord }) {
   const router = useRouter();
   const { session } = useSession();
   // What was typed before a reload or an expired login opens again.
   const [typing, setTyping] = useState(
-    () => session.status === "signed-in" && loadQuoteWork(session.userId, workNames.typedBeside(document.id)) !== null,
+    () => session.status === "signed-in" && hasTyped(session.userId, workNames.typedBeside(document.id)),
   );
   const screen = useRef<HTMLDivElement>(null);
   const moved = useRef(false);

@@ -125,10 +125,10 @@ def _change(quote: VendorQuote, data: VendorQuoteFields, workspace: Workspace) -
         if name == "currency" and name not in data.model_fields_set:
             # An older caller does not know the field, and must not remove a warning unseen.
             continue
-        if name == "currency" and quote.currency is None:
-            # Naming a currency, also the workspace's own, answers what was unclear.
-            sources.pop(name, None)
         value = getattr(data, name)
+        if name == "currency" and (value is None or value != quote.currency):
+            # Any answer, also "the workspace's own", replaces what was read.
+            sources.pop(name, None)
         if getattr(quote, name) != value:
             setattr(quote, name, value)
             # What was read there no longer explains the value.

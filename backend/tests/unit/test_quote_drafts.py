@@ -45,6 +45,12 @@ def test_words_that_are_not_there_are_marked():
     assert quote.sources["vendor_name"]["verified"] is False
 
 
+def test_the_total_is_not_found_inside_the_subtotal():
+    text = "Hall 400.00\nSubtotal 400.00\nTotal 400.00"
+    quote = draft(text, total=found("400.00", "Total 400.00"))
+    assert quote.sources["total"] == {"page": 1, "words": "Total 400.00", "verified": True}
+
+
 def test_a_misread_digit_is_marked_although_the_words_exist():
     quote = draft(total=found("6810.00", "Total 6,180.00"))
     assert quote.total == Decimal("6810.00")
@@ -136,6 +142,10 @@ QUESTION, NOTHING = "question", "nothing"
         ("Amount (EUR)", None, "EUR"),
         ("Total \u20ac 5.000,00", ("Euro", "Total \u20ac 5.000,00"), "EUR"),
         ("Total USD 500 ($)", None, "USD"),
+        ("Rate per plate USD\nSoup 40.00", None, "USD"),
+        ("Prices in Indian Rs", None, "INR"),
+        ("Total\u20b9500", None, "INR"),
+        ("US $ 500, U.S. dollars", None, "USD"),
         # It names an unclear one, or several.
         ("Prices in $", None, QUESTION),
         ("Prices in $", ("INR", "Prices in $"), QUESTION),
@@ -147,8 +157,11 @@ QUESTION, NOTHING = "question", "nothing"
         ("Total Rs 5,000\nAbout USD 60", None, QUESTION),
         # Several, and the model points at the words that settle it.
         ("Total Rs 5,000\nAbout USD 60", ("INR", "Total Rs 5,000"), "INR"),
+        # Words from a bank footer do not settle what the prices are in.
+        ("Prices in $\nINR account at our bank", ("INR", "INR account"), QUESTION),
         # No mark at all.
         ("", None, NOTHING),
+        ("Butter, 5 pounds of it", None, NOTHING),
         ("Australian wines, British staff, ALL PRICES, TOP TABLE", None, NOTHING),
         ("Pay to our bank: USD account, SWIFT ABCD", None, NOTHING),
         ("Total Rs 5,000\nPay to our bank: USD account", None, "INR"),
@@ -185,6 +198,10 @@ def test_the_question_shows_the_words_that_do_not_fit():
     [
         ("Prices in $", "USD", []),
         ("Prices in $", "SGD", []),
+        ("A $500 deposit", "USD", []),
+        ("TOTAL IS $500", "USD", []),
+        ("Prices in Jamaican dollars", "USD", ["other_currency"]),
+        ("Total R$ 500", "USD", ["other_currency"]),
         ("Prices in $", "INR", ["other_currency"]),
         ("Prices in $\nor Rs 5,000", "USD", ["other_currency"]),
         ("Rs 5,000\nor $ 60", "USD", ["other_currency"]),

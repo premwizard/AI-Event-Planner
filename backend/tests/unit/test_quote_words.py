@@ -215,3 +215,28 @@ def test_words_are_looked_for_on_other_pages_too():
     assert find_words("total 5", 2, pages) == (2, "Total   5")
     assert find_words("Total 6", 1, pages) == (2, "Total 6")
     assert find_words("  ", 1, pages) is None
+
+
+@pytest.mark.parametrize(
+    "words,page,found",
+    [
+        ("Total 400.00", "Subtotal 400.00\nTotal 400.00", "Total 400.00"),
+        ("Total 400.00", "Subtotal 400.00", None),
+        ("Hall", "Hallway", None),
+        ("Hall", "Hallway\nHall", "Hall"),
+        # A soft hyphen does not make two words. A mark for the reading direction is no letter.
+        ("total 400", "Sub\u00adtotal 400", None),
+        ("Total 400", "\u200eTotal 400", "Total 400"),
+        # Other scripts, also where a vowel sign follows the last letter.
+        ("\u0438\u0442\u043e\u0433 400", "\u043f\u043e\u0434\u0438\u0442\u043e\u0433 400", None),
+        ("\u0915\u0941\u0932", "\u0915\u0941\u0932\u093e 400", None),
+        ("\u0915\u0941\u0932 400", "\u0915\u0941\u0932 400", "\u0915\u0941\u0932 400"),
+        # A letter beside a number is no cut.
+        ("500", "Rs500", "500"),
+        # A line of its own wins.
+        ("total 400", "Sub Total 400\n  TOTAL 400 ", "TOTAL 400"),
+        ("total 400", "Sub Total 400\nGrand TOTAL 400", "Total 400"),
+    ],
+)
+def test_words_are_whole_words_and_a_whole_line_wins(words, page, found):
+    assert find_words(words, 1, [PageText(1, page)]) == (found and (1, found))

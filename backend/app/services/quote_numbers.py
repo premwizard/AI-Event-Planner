@@ -76,6 +76,10 @@ def says_amount(words: str, amount: Decimal) -> bool:
     return abs(amount) in _written(words, percent=False)
 
 
+def different_amounts(words: str) -> int:
+    return len(set(_written(words, percent=False)))
+
+
 def says_percent(words: str, share: Decimal) -> bool:
     return share in _written(words, percent=True)
 

@@ -1,12 +1,14 @@
 """Parses one PDF in its own process, and cleans extracted text.
 
 Run as a script: PDF on standard input, one JSON answer on standard output. It imports nothing
-from the app but its neighbour pdf_layout.py, so it starts without settings or secrets.
+from the app but its neighbours pdf_layout.py and pdf_drawing.py, so it starts without settings
+or secrets.
 """
 
 import io
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -17,6 +19,25 @@ OUT_OF_MEMORY = 77
 OUT_OF_TIME = 78
 # What programs fill the end of a file up with.
 PADDING = b"\0\t\n\f\r \x1a"
+# Other data after the end may be this long.
+MAX_EXTRA = 1024
+# How a correction begins, and words that only stand inside a PDF.
+PART_OF_PDF = re.compile(
+    rb"\A\d|\A%(?:[\x80-\xff]|PDF|PD?\Z|\Z)|\d\s+\d+\s+obj|xref|trailer|endstream|endobj"
+)
+# An amount in a few words: with a currency, with thousands or decimals, or four digits or more
+# that are not a year. Dates, times, page numbers and phone numbers are none.
+AMOUNT = re.compile(
+    r"""(?<![\w.,:/+-]) (?<!\d[ ])
+    (?: (?:[$\u20ac\u00a3\u20b9]|rs\.?|inr|usd|eur|gbp) \s* \d
+      | (?: [1-9]\d{0,2} (?:[.,'\u2019]\d{2,3})* [.,'\u2019]\d{3} (?:[.,]\d{1,2})?
+          | [1-9]\d{0,2} (?:[ ]\d{3})+
+          | \d+[.,]\d{2}
+          | (?!(?:19|20)\d\d\b) \d{4,}
+        ) (?![\w:/+-]|[.,]\d|[ ]\d)
+    )""",
+    re.VERBOSE | re.IGNORECASE,
+)
 LINE_BREAKS = str.maketrans({"\r": "\n", "\f": "\n", "\v": "\n", "\u2028": "\n", "\u2029": "\n"})
 
 
@@ -34,11 +55,24 @@ def clean_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")
 
 
+def _is_damage(extra: bytes, data: bytes, end: int) -> bool:
+    """Whether what follows the end of a PDF is a part of one, and not something harmless."""
+    if len(extra) > MAX_EXTRA or PART_OF_PDF.search(extra) or b"xref".startswith(extra[:4]):
+        return True
+    # The end must be this file's own, and not that of a PDF attached to a cut-off one.
+    place = re.search(rb"startxref\s+(\d+)\s+$", data[max(0, end - 100) : end])
+    return place is None or not re.match(rb"\s*(xref|\d+\s+\d+\s+obj)", data[int(place[1]) :][:50])
+
+
 def check_ending(data: bytes) -> None:
     """A cut-off file could be "repaired" into a quote with rows missing, or with the old price
     when what is missing is a correction, which PDF programs add at the end."""
-    ending = data.rstrip(PADDING)[-1024:]
-    if not ending.endswith(b"%%EOF") or b"startxref" not in ending:
+    end = data.rfind(b"%%EOF")
+    if end < 0 or b"startxref" not in data[max(0, end - 1024) : end]:
+        raise Refused("damaged")
+    # Web servers and mail programs sometimes add a little.
+    extra = data[end + 5 :].strip(PADDING)
+    if extra and _is_damage(extra, data, end):
         raise Refused("damaged")
 
 
@@ -61,7 +95,11 @@ def read_pdf(data: bytes, max_pages: int, max_characters: int) -> dict:
         total += len(pages[-1])
         if total > max_characters:
             raise Refused("too_much_text")
-    if not any(text.strip() and number not in unread for number, text in enumerate(pages, 1)):
+    # Little text on a picture may be all there is, or a footer. An amount decides.
+    if not any(
+        text.strip() and (number not in unread or AMOUNT.search(text))
+        for number, text in enumerate(pages, 1)
+    ):
         raise Refused("image_only" if unread else "empty")
     return {"pages": pages, "unread": unread}
 

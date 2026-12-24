@@ -16,7 +16,7 @@ import {
   bodyOf, fieldOfDetail, firstGap, tidied, unreadable, type LineDraft, type QuoteDraft,
 } from "./quote-draft";
 import { QuoteFields } from "./quote-fields";
-import { workNames } from "./unsaved-work";
+import { workNames, type QuoteWork } from "./unsaved-work";
 import { useQuoteWork } from "./use-quote-work";
 import { useSaveQuote } from "./use-save-quote";
 
@@ -45,7 +45,7 @@ function FormOf({ eventId, quote, documentId, onActive, children, userId }: Quot
   const name = quote
     ? workNames.quote(quote.id)
     : documentId ? workNames.typedBeside(documentId) : workNames.typed(eventId);
-  const work = useQuoteWork({ userId, name, quote, currency });
+  const work = useQuoteWork({ userId, name, quote, besideDocument: !quote && documentId !== null, currency });
   const { draft, saved, conflict } = work;
   const [gap, setGap] = useState<{ field: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -54,17 +54,18 @@ function FormOf({ eventId, quote, documentId, onActive, children, userId }: Quot
   const save = useSaveQuote({
     eventId, quote, documentId, own: currency, requestId: work.requestId,
     onSaved(result, open) {
-      work.finish();
+      work.finish(result.id, open);
       if (open) router.push(quotesPath(eventId, result.categories[0]));
     },
     onRefused(error, open) {
       const takenBy = quoteOfDocument(error);
-      if (!takenBy) return;
-      work.moveTo(takenBy);
+      if (!takenBy) return work.refused();
+      work.moveTo(takenBy, open);
       if (open) router.replace(quotePath(eventId, takenBy));
     },
   });
-  // Not during a save, when leaving loses nothing: a draft whose save fails is still kept.
+  // Links and Back lose nothing during a save: a draft whose save fails comes back. Closing the tab
+  // would lose it, and the browser asks about that itself (left-work.ts).
   const warning = useLeaveWarning(work.unsaved && !save.busy);
   const leaving = {
     ...warning,
@@ -139,7 +140,7 @@ function FormOf({ eventId, quote, documentId, onActive, children, userId }: Quot
     // no answer yet, and the API would take it for the workspace's own.
     if (tidy.currency && (!quote || tidy.currency !== saved.currency)) body.currency = tidy.currency;
     save.save({ body, again: work.sent });
-    if (!quote) work.markSent();
+    work.startSaving();
   }
 
   function decide(choice: () => void) {
@@ -160,10 +161,15 @@ function FormOf({ eventId, quote, documentId, onActive, children, userId }: Quot
       {conflict && (
         <QuoteConflict
           ref={notice}
-          linesClash={work.linesClash}
+          words={work.conflictWords}
           onKeep={() => decide(work.keepMine)}
           onDiscard={() => decide(work.takeSaved)}
         />
+      )}
+      {(work.returned || work.waiting) && (
+        <p role="status" className="mb-4 max-w-[34rem] font-bold">
+          {returnedWords(work.returned ?? work.waiting!, quote !== null, work.returned !== null)}
+        </p>
       )}
       <CheckedForm onSubmit={() => submit(true)} attempt={attempt} serverError={refused}>
         <QuoteFields
@@ -192,6 +198,18 @@ function FormOf({ eventId, quote, documentId, onActive, children, userId }: Quot
       <LeaveDialog leaving={leaving} description="What you typed in this quote will be lost." />
     </div>
   );
+}
+
+/** A quote or a correction that was left while it was being saved, and got no good answer. */
+function returnedWords({ draft }: QuoteWork, correction: boolean, onScreen: boolean): string {
+  if (correction) {
+    return `Your earlier changes may not have been saved. ${
+      onScreen ? "Here they are again." : "They come back after these."
+    }`;
+  }
+  return `${draft.vendor_name.trim() || "An earlier quote"} may not have been saved. ${
+    onScreen ? "Here it is again." : "It comes back after this one."
+  }`;
 }
 
 /** Another quote was made from this document meanwhile. */

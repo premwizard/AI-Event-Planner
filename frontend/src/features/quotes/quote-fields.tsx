@@ -149,7 +149,7 @@ export function QuoteFields({
           onChange={(event) => onChange({ terms: event.target.value })}
         />
       </Pair>
-      <div className="relative">
+      <div className={classNames("relative", !showCurrency && "[&_label]:self-start")}>
         <Pair name="notes">
           <TextArea
             label="Your notes"
@@ -163,7 +163,7 @@ export function QuoteFields({
           // Rarely needed, so it stands last, in the free place under the label.
           <Button
             look="plain"
-            className="absolute bottom-0 left-0 min-h-0! w-[96px] text-small leading-tight"
+            className="absolute bottom-0 left-0 min-h-6! w-[130px] text-small leading-tight max-review:w-[96px]"
             onClick={() => setAsked(true)}
           >
             Change currency

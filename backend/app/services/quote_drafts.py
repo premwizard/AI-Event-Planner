@@ -10,7 +10,7 @@ from app.schemas.fields import FIRST_YEAR, LAST_YEAR
 from app.services.document_reader import clean_text
 from app.services.document_text import PageText
 from app.services.pricing import money
-from app.services.quote_currency import read_currency, says_currency
+from app.services.quote_currency import DOLLAR, document_currency, read_currency, says_currency
 from app.services.quote_numbers import read_amount, says_amount, says_percent
 from app.services.quote_tax import says_tax
 from app.services.quote_words import (
@@ -28,7 +28,7 @@ MOST = Decimal("9999999999.99")
 def _source(place: tuple[int, str] | None, claim: Found | FoundItem, backed: bool) -> dict:
     # The page's text is clean already. The model's own words may hold what cannot be stored.
     page, words = place or (claim.page, clean_text(claim.words[:300]))
-    return {"page": page, "words": words, "verified": place is not None and backed}
+    return {"page": page, "words": words, "verified": place is not None and bool(backed)}
 
 
 def _one_line(text: str, limit: int) -> str:
@@ -116,6 +116,31 @@ def _tax(
     return included, amount
 
 
+def _currency(draft: _Draft, reading: QuoteReading) -> str | None:
+    """The document's own marks decide. The model only settles which of several is meant.
+
+    An unclear currency is None with a source: a question that stays until the planner answers.
+    """
+    claim, claimed = reading.currency, None
+    if claim and claim.value.strip():
+        claimed = read_currency(claim.value)
+        draft.keep("currency", claim, lambda words: claimed and says_currency(words, claimed))
+    seen = document_currency(draft.pages)
+    if seen is None:
+        return claimed
+    verified = claimed in seen.marks and draft.sources["currency"]["verified"]
+    if verified and seen.code in (None, claimed):
+        return claimed
+    draft.sources["currency"] = {
+        "page": seen.page,
+        "words": seen.words,
+        "verified": seen.code is not None,
+        # A bare "$" is no question for a workspace that uses dollars itself.
+        "only_dollar": seen.marks == {DOLLAR},
+    }
+    return seen.code
+
+
 def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]) -> VendorQuote:
     draft = _Draft(pages)
     items = [draft.item(claim, number) for number, claim in enumerate(reading.items[:MAX_ITEMS])]
@@ -129,15 +154,6 @@ def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]
     if expires_on:
         draft.keep("expires_on", reading.expires_on, lambda words: says_date(words, expires_on))
 
-    currency = None
-    if reading.currency and reading.currency.value.strip():
-        currency = read_currency(reading.currency.value)
-        # An unclear one, such as "$", is kept too: as a question instead of a value.
-        draft.keep(
-            "currency",
-            reading.currency,
-            lambda words: currency is not None and says_currency(words, currency),
-        )
     # Terms that the document does not contain are dropped: there is no amount to check them by.
     terms = [
         " ".join(place[1].split())
@@ -157,7 +173,7 @@ def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]
         tax_amount=tax_amount,
         deposit=draft.deposit(reading.deposit, total),
         expires_on=expires_on,
-        currency=currency,
+        currency=_currency(draft, reading),
         terms="\n".join(terms),
         notes="",
         sources=draft.sources,

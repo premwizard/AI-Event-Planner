@@ -22,7 +22,7 @@ export interface QuoteWork {
   sent: boolean;
 }
 
-export function keepWork(userId: string, name: string, work: QuoteWork | string | null): void {
+export function keepWork(userId: string, name: string, work: QuoteWork | QuoteWork[] | string | null): void {
   try {
     if (work) sessionStorage.setItem(draftKey(userId, name), JSON.stringify(work));
     else sessionStorage.removeItem(draftKey(userId, name));
@@ -31,7 +31,9 @@ export function keepWork(userId: string, name: string, work: QuoteWork | string 
   }
 }
 
-function load(userId: string, name: string): unknown {
+export const dropWork = (userId: string, name: string) => keepWork(userId, name, null);
+
+export function loadWork(userId: string, name: string): unknown {
   try {
     return JSON.parse(sessionStorage.getItem(draftKey(userId, name)) ?? "null");
   } catch {
@@ -40,15 +42,18 @@ function load(userId: string, name: string): unknown {
 }
 
 export function loadText(userId: string, name: string): string {
-  const text = load(userId, name);
+  const text = loadWork(userId, name);
   return typeof text === "string" ? text : "";
 }
 
 export function loadQuoteWork(userId: string, name: string): QuoteWork | null {
-  const work = load(userId, name) as Partial<QuoteWork> | null;
-  const usable =
-    typeof work?.requestId === "string" && isDraft(work.first) && isDraft(work.draft);
-  return usable ? (work as QuoteWork) : null;
+  const work = loadWork(userId, name);
+  return isQuoteWork(work) ? work : null;
+}
+
+export function isQuoteWork(value: unknown): value is QuoteWork {
+  const work = value as Partial<QuoteWork> | null;
+  return typeof work?.requestId === "string" && isDraft(work.first) && isDraft(work.draft);
 }
 
 const TEXTS = [

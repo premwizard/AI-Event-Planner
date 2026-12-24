@@ -1,5 +1,6 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { TextLink } from "@/components/text-link";
 import { useQuotes } from "@/features/quotes/quote-api";
@@ -24,9 +25,22 @@ function List() {
   return <p>{useQuotes("e1").data?.items.length} quotes</p>;
 }
 
+/** A list that is always open, and a form that closes as if another page had opened. */
+function Pages() {
+  const [typing, setTyping] = useState(true);
+  return (
+    <>
+      <TextLink href="/settings">Settings</TextLink>
+      <button onClick={() => setTyping(false)}>Next page</button>
+      {typing && <TypeQuote eventId="e1" />}
+      <List />
+    </>
+  );
+}
+
 /** Presses save, and leaves the reply to the test. */
 async function saving() {
-  let answer = (_error?: Error) => {};
+  let answer: (error?: Error) => void = () => {};
   const reply = new Promise((resolve, reject) => {
     answer = (error) => (error ? reject(error) : resolve(quoteWith()));
   });
@@ -35,18 +49,11 @@ async function saving() {
     "POST /events/e1/vendor-quotes": () => reply,
     [LIST]: page([]),
   });
-  const view = (typing: boolean) => (
-    <>
-      <TextLink href="/settings">Settings</TextLink>
-      {typing && <TypeQuote eventId="e1" />}
-      <List />
-    </>
-  );
-  const { rerender } = renderInWorkspace(view(true));
+  renderInWorkspace(<Pages />);
   await userEvent.type(await field("Vendor"), "Saffron");
   await userEvent.click(await screen.findByRole("button", { name: "Finish later" }));
   await screen.findByRole("button", { name: "Saving" });
-  return { api, answer: (error?: Error) => answer(error), leave: () => rerender(view(false)) };
+  return { api, answer: (error?: Error) => answer(error), leave: () => userEvent.click(screen.getByRole("button", { name: "Next page" })) };
 }
 
 it("asks nothing while the quote is being saved, and asks again when that failed", async () => {
@@ -66,7 +73,7 @@ it("asks nothing while the quote is being saved, and asks again when that failed
 
 it("leaves the planner where they went, and shows the quote there", async () => {
   const { api, answer, leave } = await saving();
-  leave();
+  await leave();
   const before = api.sent(LIST).length;
   answer();
   await waitFor(() => expect(api.sent(LIST).length).toBeGreaterThan(before));
@@ -76,7 +83,7 @@ it("leaves the planner where they went, and shows the quote there", async () => 
 
 it("keeps what was typed when saving failed after the planner left", async () => {
   const { answer, leave } = await saving();
-  leave();
+  await leave();
   answer(networkError());
   await new Promise((resolve) => setTimeout(resolve));
   expect(drafts()).toHaveLength(1);

@@ -1,23 +1,21 @@
 """Turns one PDF page into text whose rows and columns look like the page.
 
-pypdf finds each piece of text and its place. Building the lines is done here, because pypdf can
-glue neighbouring numbers together and leaves out text inside form objects, such as a letterhead.
-A price must never gain or lose a digit, so when two pieces may be two numbers they are kept apart.
+Building the lines is done here, because pypdf can glue neighbouring numbers together. A price must
+never gain or lose a digit, so when two pieces may be two numbers they are kept apart.
 
-Runs inside document_reader.py's process and imports nothing from the app. It uses private parts of
-pypdf: tests/unit/test_pdf_text.py shows whether an upgrade changed them.
+Runs inside document_reader.py's process and imports nothing from the app but its neighbour
+pdf_drawing.py. It uses private parts of pypdf, as that file does.
 """
 
+import math
 from collections import Counter
 from dataclasses import dataclass
+from typing import NamedTuple
 
+from pdf_drawing import Drawing, Piece
 from pypdf import _page
-from pypdf._text_extraction import mult
-from pypdf._text_extraction._layout_mode._fixed_width_page import resolve_font
-from pypdf._text_extraction._layout_mode._text_state_params import TextStateParams
 from pypdf._text_extraction._text_extractor import TextExtraction
 from pypdf.errors import LimitReachedError
-from pypdf.generic import ContentStream, DictionaryObject, StreamObject
 
 # All of these are shares of the text height.
 # Pieces of a word may be this far apart. A space is about twice as wide.
@@ -26,6 +24,7 @@ LETTER_GAP = 0.14
 DIGIT_GAP = 0.05
 # Letters such as "To" may be moved into each other by this much, and digits by half of it.
 OVERLAP = 0.2
+MARKS = (".", ",")
 # More difference than this in height or baseline marks a footnote or raised cents.
 SAME = 0.05
 # Raised text belongs to the line whose baseline is this near.
@@ -33,17 +32,13 @@ SAME_LINE = 0.7
 # A page with fewer characters than this is unread when a picture covers this share of it.
 LITTLE_TEXT = 100
 LARGE_PICTURE = 0.25
-# Forms can hold forms, so a small file could ask for endless work.
-MAX_FORMS = 10_000
 
 # How the endings of 1st, 2nd, 3rd and 4th begin.
 ORDINALS = "snrt"
-UPRIGHT = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
-TURNS = {
-    90: [0.0, -1.0, 1.0, 0.0, 0.0, 0.0],
-    180: [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0],
-    270: [0.0, 1.0, -1.0, 0.0, 0.0, 0.0],
-}
+# In degrees. Pieces this close in direction are read together, so a crooked scan keeps its rows.
+SAME_DIRECTION = 2
+# This close to a quarter turn text counts as straight.
+STRAIGHT = 0.1
 
 
 @dataclass(frozen=True)
@@ -77,188 +72,122 @@ class NumbersApart(TextExtraction):
 _page.TextExtraction = NumbersApart
 
 
-class _Pen:
-    """Follows the drawing commands of a page or form: where the pen is, and what it writes.
+class _Placed(NamedTuple):
+    """A piece of text after its direction was turned to run from left to right."""
 
-    pypdf's own version forgets to move on after a piece of text, and to end wide letter spacing.
-    """
-
-    def __init__(self, matrix: list[float], fonts: dict) -> None:
-        self.fonts = fonts
-        self.pieces: list[TextStateParams] = []
-        # Pictures and forms by name, each with its place. The page's own pictures have none.
-        self.drawn: list[tuple[str | None, list[float]]] = []
-        self.page = matrix
-        # The start of the line, and how far the text on it has come.
-        self.line, self.along = UPRIGHT, 0.0
-        self.font, self.size = None, 0.0
-        self.spacing = {"Tc": 0.0, "Tw": 0.0, "Tz": 100.0, "TL": 0.0, "Ts": 0.0}
-        self.saved: list[tuple] = []
-
-    def follow(self, command: bytes, values) -> None:
-        if command in (b"Tj", b"TJ", b"'", b'"'):
-            if command != b"Tj" and command != b"TJ":
-                self.move(0, -self.spacing["TL"])
-            if command == b'"':
-                self.spacing |= {"Tw": float(values[0]), "Tc": float(values[1])}
-            self.show(values[-1] if command == b"TJ" else values[-1:])
-        elif command == b"q":
-            self.saved.append((self.page, self.font, self.size, self.spacing.copy()))
-        elif command == b"Q" and self.saved:
-            self.page, self.font, self.size, self.spacing = self.saved.pop()
-        elif command == b"cm":
-            self.page = mult([float(value) for value in values], self.page)
-        elif command == b"BT":
-            self.line, self.along = UPRIGHT, 0.0
-        elif command == b"Tm":
-            self.line, self.along = [float(value) for value in values], 0.0
-        elif command in (b"Td", b"TD"):
-            if command == b"TD":
-                self.spacing["TL"] = -float(values[1])
-            self.move(*values)
-        elif command == b"T*":
-            self.move(0, -self.spacing["TL"])
-        elif command == b"Tf":
-            self.font, self.size = resolve_font(self.fonts, values[0]), float(values[1])
-        elif command.decode("latin-1") in self.spacing:
-            self.spacing[command.decode()] = float(values[0])
-        elif command == b"Do":
-            self.drawn.append((values[0], self.page))
-        elif command == b"INLINE IMAGE":
-            self.drawn.append((None, self.page))
-
-    def move(self, x: float, y: float) -> None:
-        self.line, self.along = mult([1, 0, 0, 1, float(x), float(y)], self.line), 0.0
-
-    def show(self, parts) -> None:
-        if self.font is None:
-            raise ValueError("text without a font")
-        for part in parts:
-            if isinstance(part, (int, float)):
-                self.along -= part / 1000 * self.size * self.spacing["Tz"] / 100
-            elif isinstance(part, (str, bytes)):
-                place = mult(mult([1, 0, 0, 1, self.along, 0], self.line), self.page)
-                piece = TextStateParams(part, self.font, self.size, transform=place, **self.spacing)
-                self.along += piece.word_tx(piece.value)
-                self.pieces.append(piece)
+    text: str
+    start: float
+    end: float
+    baseline: float
+    height: float
 
 
-class _Walk:
-    """Collects the text of a page and of each form on it, and how much the pictures cover."""
+class _Direction:
+    """Everything on the page that runs the same way."""
 
-    def __init__(self, page) -> None:
-        self.pdf = page.pdf
-        self.blocks: list[list[TextStateParams]] = []
-        self.covered = 0.0
-        self.forms_left = MAX_FORMS
-        # The forms being read now, because a form may wrongly hold itself.
-        self.open: list[int] = []
-        content = page.get("/Contents")
-        content = content.get_object() if content is not None else None
-        if isinstance(content, (list, StreamObject)):
-            turn = TURNS.get(page.rotation % 360, UPRIGHT)
-            self._read(content, _page._get_page_resources(page), turn)
+    def __init__(self, angle: float) -> None:
+        quarter = round(angle / 90) * 90
+        self.straight = abs(angle - quarter) <= STRAIGHT
+        self.angle = quarter if self.straight else angle
+        self.right = math.cos(math.radians(self.angle))
+        self.up = math.sin(math.radians(self.angle))
+        self.pieces: list[_Placed] = []
 
-    def _read(self, content, resources: DictionaryObject, matrix: list[float]) -> None:
-        pen = _Pen(matrix, _page._create_fonts(_page._get_font_resources(resources)))
-        for values, command in ContentStream(content, self.pdf, "bytes").operations:
-            pen.follow(command, values)
-        self.blocks.append(pen.pieces)
-        for name, place in pen.drawn:
-            self._draw(name, resources, place)
+    def holds(self, angle: float) -> bool:
+        apart = abs((angle - self.angle + 180) % 360 - 180)
+        # Straight text is kept apart from the rest, because only its pieces may be joined.
+        return apart <= (STRAIGHT if self.straight else SAME_DIRECTION)
 
-    def _draw(self, name: str | None, resources: DictionaryObject, place: list[float]) -> None:
-        things = resources["/XObject"] if name and "/XObject" in resources else {}
-        thing = things[name].get_object() if name in things else None
-        if name is None or (thing is not None and thing.get("/Subtype") == "/Image"):
-            # A picture fills a square of one by one, stretched to its place.
-            self.covered += abs(place[0] * place[3] - place[1] * place[2])
-        elif isinstance(thing, StreamObject) and id(thing) not in self.open:
-            self.forms_left -= 1
-            if self.forms_left < 0:
-                raise LimitReachedError("too many forms")
-            own = [float(number) for number in thing.get("/Matrix", UPRIGHT)]
-            self.open.append(id(thing))
-            # An old form without resources of its own uses the page's.
-            inner = thing.get("/Resources", resources).get_object()
-            self._read(thing, inner, mult(own, place))
-            self.open.pop()
+    def add(self, piece: Piece) -> None:
+        start = piece.x * self.right + piece.y * self.up
+        baseline = piece.y * self.right - piece.x * self.up
+        end = start + piece.width
+        self.pieces.append(_Placed(piece.text, start, end, baseline, piece.height))
+
+
+def _directions(pieces: list[Piece]) -> list[_Direction]:
+    """The usual direction first, then the others as they appear."""
+    usual = _Direction(0)
+    found = [usual]
+    for piece in pieces:
+        if piece.up == 0 and piece.right > 0:
+            usual.add(piece)
+            continue
+        angle = math.degrees(math.atan2(piece.up, piece.right))
+        direction = next((one for one in found if one.holds(angle)), None)
+        if direction is None:
+            direction = _Direction(angle)
+            found.append(direction)
+        direction.add(piece)
+    return found
 
 
 def _in_number(character: str) -> bool:
-    return character.isdigit() or character in (".", ",")
+    return character.isdigit() or character in MARKS
 
 
-def _height(piece: TextStateParams) -> float:
-    return abs(piece.font_height)
-
-
-def _baseline(piece: TextStateParams) -> float:
-    return -piece.ty if piece.flip_vertical else piece.ty
-
-
-def _text(piece: TextStateParams) -> str:
-    # The font is missing from the file, so nobody knows what these are.
-    unknown = not piece.font.interpretable and not piece.font.encoding
-    return "\ufffd" * len(piece.text) if unknown else piece.text
-
-
-def _lines(pieces: list[TextStateParams]) -> list[list[TextStateParams]]:
+def _lines(pieces: list[_Placed]) -> list[list[_Placed]]:
     """From top to bottom, each from left to right."""
-    lines: list[list[TextStateParams]] = []
+    lines: list[list[_Placed]] = []
     main = None
-    for piece in sorted(pieces, key=_baseline, reverse=True):
-        near = SAME_LINE * min(_height(main), _height(piece)) if main else 0
-        if main and _baseline(main) - _baseline(piece) <= near:
+    for piece in sorted(pieces, key=lambda piece: piece.baseline, reverse=True):
+        if main and main.baseline - piece.baseline <= SAME_LINE * min(main.height, piece.height):
             lines[-1].append(piece)
             # A raised digit comes first, but the price below it sets the line.
-            main = max(main, piece, key=_height)
+            if piece.height > main.height:
+                main = piece
         else:
             lines.append([piece])
             main = piece
-    return [sorted(line, key=lambda piece: piece.tx) for line in lines]
+    return [sorted(line, key=lambda piece: piece.start) for line in lines]
 
 
-def _belong_together(left: TextStateParams, right: TextStateParams) -> bool:
+def _belong_together(left: _Placed, right: _Placed) -> bool:
     """Whether two neighbours are parts of one word or number."""
-    gap = right.tx - left.displaced_tx
-    ending = left.text[-1].isdigit() and right.text[0] in ORDINALS
-    if ending and abs(gap) <= LETTER_GAP * _height(left):
+    gap, before, after = right.start - left.end, left.text[-1], right.text[0]
+    if before.isdigit() and after in ORDINALS and abs(gap) <= LETTER_GAP * left.height:
         # A raised "th" cannot change a number, and dates are looked for as "28th".
         return True
-    height = max(_height(left), _height(right))
-    if abs(_height(left) - _height(right)) > SAME * height:
+    height = max(left.height, right.height)
+    if abs(left.height - right.height) > SAME * height:
         return False
-    if abs(_baseline(left) - _baseline(right)) > SAME * height:
+    if abs(left.baseline - right.baseline) > SAME * height:
         return False
-    digits = _in_number(left.text[-1]) and _in_number(right.text[0])
-    if digits:
-        return -OVERLAP / 2 * height <= gap <= DIGIT_GAP * height
-    return -OVERLAP * height <= gap <= LETTER_GAP * height
+    if not (_in_number(before) and _in_number(after)):
+        return -OVERLAP * height <= gap <= LETTER_GAP * height
+    # A comma or point does not start a number, and some fonts move it under the digit before it.
+    overlap = OVERLAP if before.isdigit() and after in MARKS else OVERLAP / 2
+    return -overlap * height <= gap <= DIGIT_GAP * height
 
 
-def arrange(pieces: list[TextStateParams]) -> str:
-    pieces = [piece for piece in pieces if piece.text]
+def _arrange(pieces: list[_Placed], straight: bool) -> str:
     if not pieces:
         return ""
-    start = min(piece.tx for piece in pieces)
-    width = sum(piece.displaced_tx - piece.tx for piece in pieces)
+    start = min(piece.start for piece in pieces)
+    width = sum(piece.end - piece.start for piece in pieces)
     # A little less than the average letter, so that columns rarely run into each other.
     letter = width / (1.25 * sum(len(piece.text) for piece in pieces))
     lines = []
     for pieces_of_line in _lines(pieces):
         line, last = "", None
         for piece in pieces_of_line:
-            if last and not _belong_together(last, piece):
-                far = piece.tx - last.displaced_tx > _height(piece)
-                column = int((piece.tx - start) // letter) if far and letter > 0 else 0
+            # At a slant the places are less exact, so nothing is joined.
+            if last and not (straight and _belong_together(last, piece)):
+                far = piece.start - last.end > piece.height
+                column = int((piece.start - start) // letter) if far and letter > 0 else 0
                 spaced = line[-1:].isspace() or piece.text[0].isspace()
                 line += " " * max(0 if spaced else 1, min(column - len(line), 200))
-            line += _text(piece)
+            line += piece.text
             last = piece
         if line.strip():
             lines.append(line)
     return "\n".join(lines)
+
+
+def arrange(pieces: list[Piece]) -> str:
+    """Each direction by itself, because rows that run up the page are not rows of the page."""
+    texts = (_arrange(one.pieces, one.straight) for one in _directions(pieces))
+    return "\n".join(filter(None, texts))
 
 
 def _letters(text: str) -> Counter:
@@ -268,8 +197,8 @@ def _letters(text: str) -> Counter:
 def read_page(page) -> PageContent:
     plain = page.extract_text()
     try:
-        walk = _Walk(page)
-        text = "\n".join(filter(None, map(arrange, walk.blocks)))
+        drawing = Drawing(page)
+        text = "\n".join(filter(None, map(arrange, drawing.blocks)))
     except (MemoryError, LimitReachedError):
         raise
     except Exception:
@@ -281,5 +210,5 @@ def read_page(page) -> PageContent:
     length = len("".join(text.split()))
     area = abs(float(page.cropbox.width) * float(page.cropbox.height))
     if length == 0:
-        return PageContent(text, unread=walk.covered > 0)
-    return PageContent(text, length < LITTLE_TEXT and walk.covered >= LARGE_PICTURE * area)
+        return PageContent(text, unread=drawing.covered > 0)
+    return PageContent(text, length < LITTLE_TEXT and drawing.covered >= LARGE_PICTURE * area)

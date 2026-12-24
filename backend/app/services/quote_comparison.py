@@ -45,7 +45,7 @@ def _compared(
         id=quote.id,
         vendor_name=quote.vendor_name,
         selected=quote.selected,
-        currency=None if currency_unclear(quote) else quote.currency or currency,
+        currency=None if currency_unclear(quote, currency) else quote.currency or currency,
         total=quote.total,
         category_amount=amount,
         per_guest=money(Fraction(amount) / guests),

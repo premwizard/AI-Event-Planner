@@ -19,7 +19,7 @@ from app.services.document_text import (
     read_document,
     read_document_async,
 )
-from tests.unit.pdf_helpers import make_pdf, picture_pdf, rewrite
+from tests.unit.pdf_helpers import content_pdf, make_pdf, picture_pdf, rewrite
 
 QUOTE = make_pdf([(50, 700, "Hall hire"), (400, 700, "120,000")], [(50, 700, "Deposit 20%")])
 
@@ -71,19 +71,58 @@ def test_a_cut_off_pdf_is_never_repaired(missing):
     assert refusal(QUOTE.rstrip()[:-missing]) == "damaged"
 
 
-def test_a_cut_off_correction_does_not_show_the_old_price():
-    file = io.BytesIO()
-    writer = PdfWriter(io.BytesIO(make_pdf([(50, 700, "Total 100,000")])), incremental=True)
+def corrected() -> tuple[bytes, bytes]:
+    """A quote, and the same file with a new price added at its end."""
+    first = make_pdf([(50, 700, "Total 100,000")])
+    writer = PdfWriter(io.BytesIO(first), incremental=True)
     new = PdfReader(io.BytesIO(make_pdf([(50, 700, "Total 250,000")]))).pages[0]
-    writer.pages[0][NameObject("/Contents")] = writer._add_object(
-        new["/Contents"].get_object().clone(writer)
-    )
+    content = new["/Contents"].get_object().clone(writer)
+    writer.pages[0][NameObject("/Contents")] = writer._add_object(content)
+    file = io.BytesIO()
     writer.write(file)
-    revised = file.getvalue()
+    return first, file.getvalue()
+
+
+def test_a_cut_off_correction_does_not_show_the_old_price():
+    first, revised = corrected()
     assert "250,000" in read_document(revised, Limits())[0].text
     assert refusal(revised[:-60]) == "damaged"
-    # Some programs fill the end of a file up.
-    assert "250,000" in read_document(revised + b"\r\n" + bytes(5000), Limits())[0].text
+    start, end = len(first.rstrip()) + 1, len(revised.rstrip())
+    assert revised.startswith(first.rstrip())
+    for cut in range(start, end):
+        # What is left may still be the whole first file, but never with a part of the second.
+        if revised[start - 1 : cut].strip():
+            with pytest.raises(document_reader.Refused):
+                document_reader.check_ending(revised[:cut])
+
+
+@pytest.mark.parametrize(
+    "extra", [b"\r\n" + bytes(5000), b"\n<!-- served in 12 ms -->\n", b"\n% sent by mail", b"\nZ"]
+)
+def test_a_little_data_after_the_end_is_no_damage(extra):
+    assert "250,000" in read_document(corrected()[1] + extra, Limits())[0].text
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        b"\n7 0 obj",
+        b"\n7",
+        b"\nxref\n0 1",
+        b"\nx",
+        b"\n% new\n7 0 obj <<",
+        b"\n%\xe2\xe3",
+        b"\n%",
+        b"\n" + b"z" * 1025,
+    ],
+)
+def test_the_start_of_a_correction_after_the_end_is_damage(extra):
+    assert refusal(QUOTE + extra) == "damaged"
+
+
+def test_the_end_of_an_attached_pdf_is_not_the_end_of_the_file():
+    cut_off = QUOTE.rstrip()[:-100] + b"\n9 0 obj <<>> stream\n" + make_pdf([(9, 9, "Menu")])
+    assert refusal(cut_off + b"\nendst") == "damaged"
 
 
 def test_size_limits():
@@ -94,7 +133,10 @@ def test_size_limits():
 
 
 def test_memory_limit():
-    assert refusal(QUOTE, max_memory_bytes=1) == "too_complex"
+    # Long enough to read that the watchdog, which looks every 10 ms, cannot miss it.
+    words = " ".join(f"1 0 0 1 50 {place % 700} Tm (Hall) Tj" for place in range(20_000))
+    heavy = content_pdf(f"BT /F1 12 Tf {words} ET")
+    assert refusal(heavy, max_memory_bytes=1) == "too_complex"
 
 
 def test_slow_pdf_is_stopped(slow_reader):

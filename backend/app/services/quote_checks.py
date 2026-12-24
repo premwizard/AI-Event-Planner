@@ -8,6 +8,7 @@ from math import floor
 
 from app.models.enums import Category, QuoteStatus, TaxIncluded
 from app.models.vendor_quote import VendorQuote
+from app.services.quote_currency import DOLLARS
 
 ZERO = Decimal("0.00")
 
@@ -67,14 +68,17 @@ def _total_problems(quote: VendorQuote) -> list[QuoteProblem]:
     return []
 
 
-def currency_unclear(quote: VendorQuote) -> bool:
-    """Something was read, such as "$", that does not name one currency."""
-    return quote.currency is None and "currency" in quote.sources
+def currency_unclear(quote: VendorQuote, currency: str) -> bool:
+    """The document names money, such as "$", that may not be the workspace's."""
+    source = quote.sources.get("currency")
+    if quote.currency is not None or source is None:
+        return False
+    return not (currency in DOLLARS and source.get("only_dollar"))
 
 
 def currency_problem(quote: VendorQuote, currency: str) -> str | None:
     """Why the amounts cannot be taken as the workspace's currency. A chosen quote has none."""
-    if currency_unclear(quote):
+    if currency_unclear(quote, currency):
         # A question until the planner answers it, also after confirming, because the amounts
         # could be in any currency.
         return "The quote's currency is not clear. Choose the currency its prices are in"
