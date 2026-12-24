@@ -113,14 +113,23 @@ def run_load_test(url: str) -> int:
     return subprocess.run(command, cwd=config.BACKEND).returncode
 
 
+def end_group(pid: int) -> None:
+    """Ends a process and everything it started."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        os.killpg(pid, signal.SIGKILL)
+
+
 def stop(api: subprocess.Popen) -> None:
     """Stops only the API started here, including its workers."""
     if api.poll() is None:
-        api.terminate()
+        # Windows would end only the first process and leave its workers running.
+        end_group(api.pid) if sys.platform == "win32" else api.terminate()
     try:
         api.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        os.killpg(api.pid, signal.SIGKILL)
+        end_group(api.pid)
         api.wait()
 
 

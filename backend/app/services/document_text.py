@@ -2,21 +2,28 @@
 
 PDFs come from strangers, so each is parsed in a separate process (document_reader.py) that is
 stopped at the time limit. Memory is limited by the kernel and a watchdog thread on Linux, and
-only by the watchdog on macOS, which polls and so can be overshot by a large allocation.
+only by the watchdog on macOS and Windows, which polls and so can be overshot by a large allocation.
 """
 
 import asyncio
 import json
 import math
-import signal
+import os
 import subprocess
 import sys
+import threading
+import time
 import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
 from app.services import document_reader
 from app.services.document_reader import clean_text
+
+# How a process ends when the system kills it (SIGKILL), which Linux does when memory runs out.
+KILLED = -9
+# How often a running reader is checked against its deadline.
+CHECK_SECONDS = 0.1
 
 MESSAGES = {
     "empty": "This file has no text in it.",
@@ -107,11 +114,12 @@ def _command(limits: Limits) -> list[str]:
 
 
 def _pages(status: int, output: bytes) -> list[PageText]:
-    if status in (document_reader.OUT_OF_MEMORY, -signal.SIGKILL):
+    if status in (document_reader.OUT_OF_MEMORY, KILLED):
         raise DocumentError("too_complex")
-    if status == -signal.SIGALRM:
+    if status == document_reader.OUT_OF_TIME:
         raise DocumentError("too_slow")
-    if status < 0:
+    # A crash: a signal is a negative number, and Windows uses very large ones.
+    if status < 0 or status >= 0x80000000:
         raise DocumentError("damaged")
     if status != 0:
         # Our own fault (a broken install, say), so do not blame the planner's file.
@@ -122,43 +130,58 @@ def _pages(status: int, output: bytes) -> list[PageText]:
     return [PageText(number, text) for number, text in enumerate(result["pages"], 1)]
 
 
-def read_document(data: bytes, limits: Limits) -> list[PageText]:
-    """Read a PDF or text upload into pages. Blocks; async code uses read_document_async."""
-    if _check(data, limits) == "text":
-        return _read_text(data, limits)
-    try:
-        # run() kills and collects the process itself when the time is up.
-        done = subprocess.run(
-            _command(limits),
-            input=data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env={},
-            timeout=limits.timeout_seconds,
-        )
-    except subprocess.TimeoutExpired:
-        raise DocumentError("too_slow") from None
-    return _pages(done.returncode, done.stdout)
+def _environment() -> dict[str, str]:
+    """No settings or secrets. Windows programs cannot start without this one value."""
+    return {name: os.environ[name] for name in ("SYSTEMROOT",) if name in os.environ}
 
 
-async def read_document_async(data: bytes, limits: Limits) -> list[PageText]:
-    """The same as read_document without holding up the event loop."""
-    if await asyncio.to_thread(_check, data, limits) == "text":
-        return await asyncio.to_thread(_read_text, data, limits)
-    process = await asyncio.create_subprocess_exec(
-        *_command(limits),
+def _read_pdf(data: bytes, limits: Limits, stopped: threading.Event) -> list[PageText]:
+    """Runs the reader until it answers, its time is up, or the caller no longer wants it."""
+    deadline = time.monotonic() + limits.timeout_seconds
+    process = subprocess.Popen(
+        _command(limits),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={},
+        env=_environment(),
     )
     try:
-        output, _ = await asyncio.wait_for(process.communicate(data), limits.timeout_seconds)
-    except TimeoutError:
-        raise DocumentError("too_slow") from None
+        waiting_input: bytes | None = data
+        while True:
+            try:
+                output, _ = process.communicate(waiting_input, timeout=CHECK_SECONDS)
+                return _pages(process.returncode, output)
+            except subprocess.TimeoutExpired:
+                # The input may be given only once; later calls carry on where this one stopped.
+                waiting_input = None
+            if stopped.is_set() or time.monotonic() >= deadline:
+                raise DocumentError("too_slow")
     finally:
-        # Also reached on cancel. Draining the pipe lets the process be collected.
+        # Draining the pipe lets the process be collected.
         if process.returncode is None:
             process.kill()
-            await process.communicate()
-    return _pages(process.returncode, output)
+            process.communicate()
+
+
+def _read(data: bytes, limits: Limits, stopped: threading.Event) -> list[PageText]:
+    if _check(data, limits) == "text":
+        return _read_text(data, limits)
+    return _read_pdf(data, limits, stopped)
+
+
+def read_document(data: bytes, limits: Limits) -> list[PageText]:
+    """Read a PDF or text upload into pages. Blocks; async code uses read_document_async."""
+    return _read(data, limits, threading.Event())
+
+
+async def read_document_async(data: bytes, limits: Limits) -> list[PageText]:
+    """The same as read_document without holding up the event loop.
+
+    A thread waits for the process, because the loop the database needs on Windows cannot.
+    """
+    stopped = threading.Event()
+    try:
+        return await asyncio.to_thread(_read, data, limits, stopped)
+    finally:
+        # On cancel the thread is still running; this makes it end the process.
+        stopped.set()

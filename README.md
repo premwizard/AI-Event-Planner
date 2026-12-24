@@ -3,16 +3,17 @@
 A web app for event planners: keep past events, price a new one from them, save the price you
 offered the client, and follow the event from first inquiry to completion.
 
-The API works today. The web app is in progress.
+The API and the web app's screens work today. Browser tests for the web app are still to come.
 
 ## What works today
 
-All of this is in the API:
+All of this is in the API and the web app:
 
 - Login with Supabase tokens, and one private workspace per login
 - Events with stages, from inquiry to completion or cancellation
 - A starting checklist for every event, plus your own tasks
-- Past events, added one at a time or imported from a CSV file
+- Past events, added one at a time or imported from a CSV file that
+  skips events you already have, and corrected later
 - A suggested price built from similar past events, with your own amounts taking priority
 - Markup, flat fee or percent fee, and client tax
 - Numbered client quotes that never change once saved, with a client-safe view for printing
@@ -35,6 +36,8 @@ uv run uvicorn app.main:create_app --factory --reload
 
 The API listens on port 8000. `/health` reports that the process is up, `/ready` that it can
 reach the database, and `/docs` shows the interactive API reference.
+
+To see the app with sample data and no accounts, run `npm ci` and then `npm run demo` in `frontend/`.
 
 The values in `.env.example` are enough to start the API and run the tests. To call a signed-in
 endpoint yourself you need a free Supabase project; see [Setup](docs/setup.md#supabase-keys).
@@ -71,7 +74,7 @@ event-planner/
       unit/         rules tested without a database
       integration/  the API against a real Postgres
       load/         the speed check
-  frontend/         web app, in progress
+  frontend/         web app (Next.js)
   design/           static screen designs for the web app
   docs/             the guides below, the design and the plans
 ```

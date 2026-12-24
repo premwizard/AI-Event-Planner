@@ -1,6 +1,6 @@
 // Runs the whole app with a fake login and sample data. Ctrl+C stops all of it:
 //   npm run demo
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
 import { startFakeAuth } from "../../tests/fake-auth/server.mjs";
 import { PASSWORD, NEW_PLANNER, READY_PLANNER } from "./data.mjs";
@@ -8,6 +8,7 @@ import { prepareDatabase } from "./database.mjs";
 import { createLogins, seed } from "./seed.mjs";
 import { backend, childEnvironment, frontend, readDemoSettings } from "./settings.mjs";
 
+const onWindows = process.platform === "win32";
 const START_LIMIT_MS = 60_000;
 const settings = readDemoSettings();
 const children = [];
@@ -25,6 +26,11 @@ function stop(code) {
 }
 
 function signalGroup(child, signal) {
+  if (onWindows) {
+    // Windows has no process groups, so this ends the process and all it started.
+    if (child.exitCode === null) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
+    return;
+  }
   try {
     process.kill(-child.pid, signal);
   } catch {
@@ -34,7 +40,7 @@ function signalGroup(child, signal) {
 
 function run(name, command, args) {
   const env = childEnvironment(settings);
-  const child = spawn(command, args, { cwd: frontend, env, detached: true, stdio: "inherit" });
+  const child = spawn(command, args, { cwd: frontend, env, detached: !onWindows, stdio: "inherit" });
   children.push(child);
   child.on("error", (error) => {
     console.error(`${name} did not start: ${error.message}`);
@@ -79,6 +85,8 @@ try {
   const api = run("API", "uv", [
     "run", "--project", backend, "--frozen",
     "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1", "--port", String(apiPort),
+    // The default loop on Windows does not work with the Postgres driver.
+    "--loop", "app.core.event_loop:new_event_loop",
   ]);
   const web = run("Web app", process.execPath, [
     "node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", String(webPort),

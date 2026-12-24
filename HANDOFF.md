@@ -32,36 +32,41 @@ login; Gemini free tier. Everything must be free to use.
 
 | Phase | State |
 |---|---|
-| 1. Backend and pricing | Built. Review fixes are in but not yet reviewed; docs are out of date |
-| 2. Web app | All screens built. 13 review fixes not started, two tasks not reviewed, browser tests not written |
-| 3. Vendor quotes with AI | Plan ready. PDF and text reading written but untested; the rest not started |
+| 1. Backend and pricing | Complete, except that the fixes were not compared with their report (see below) |
+| 2. Web app | All screens built. Fix F1 is done; the other 12 review fixes, two reviews and the browser tests are not |
+| 3. Vendor quotes with AI | Plan ready. PDF and text reading is written and tested; the rest not started |
 | 4. Search, MCP and assistant | Plan is a draft. No code |
 | 5. Load test, sample data, docs, final check | Not planned or started |
 
-Last check, on this exact code: 615 backend tests and 358 web tests passed; ruff, eslint and typecheck clean. No test
-covers `document_text.py` or `document_reader.py`. Nothing has been tried with a real Supabase project or Gemini key.
+The work continued on Windows with Postgres 18. Done there:
+
+- The API, its tests, the load test and the demo run on Windows (`app/core/event_loop.py`).
+- The PDF reader works on Windows. It refused every rotated page as damaged; that is fixed.
+- A build now stops when a secret Supabase key is in the public setting (F1).
+- The Phase 1 docs and the web app's API types match the API. The load test meets its targets.
+- `price_changed`, `past_event_in_use`, `event_not_finished` and `skipped` were tried against the
+  running demo's API, not by clicking through the web app.
+- PUT `/past-events/{id}` resetting `needed_categories` was read again and kept: it is the same rule
+  as when a past event is added.
+
+**Missing:** `.superpowers/` was not copied to the new computer. It holds the list of 13 web fixes,
+the review reports and the design notes for Phases 3 and 4. Copy it from the handoff zip.
+
+Nothing has been tried with a real Supabase project or Gemini key.
 
 ## Next steps
 
 **Phase 1**
-1. Review the fixes listed in `phase-review-fixes.md` against its report. One choice needs confirming: PUT
-   `/past-events/{id}` also resets `needed_categories` to the categories that have costs.
-2. Update `docs/api.md`, `docs/architecture.md` and `README.md` for the new API behaviour. The report lists it.
-3. Time a price read with 1,000 past events (the match cap went from 50 to 200), then repeat the 60-second load test.
-4. Regenerate the web app's API types: `npm run api-types` in `frontend/`.
-5. Tell the owner that Phase 1 is complete.
+1. When `.superpowers/` is back, compare the fixes with `phase-review-fixes.md` and its report.
 
 **Phase 2**
-1. Do all 13 items in `web-fix-round.md`. A plan for each is in `task-4a-report.md`. F1 matters most: a secret Supabase key
-   placed in a public setting would be shipped to browsers.
+1. Do the remaining items in `web-fix-round.md`. A plan for each is in `task-4a-report.md`.
 2. Review Task 3 (price builder, client quote) and Task 4b (event workspace, past events). Neither has been reviewed.
-3. Try the new API behaviour with the real backend: `price_changed`, `past_event_in_use`, `event_not_finished`, `skipped`.
-4. Task 5 of the plan: browser tests at 1440 and 390 wide, accessibility checks, comparison with `design/`, docs.
+3. Task 5 of the plan: browser tests at 1440 and 390 wide, accessibility checks, comparison with `design/`, docs.
 
 **Phase 3**
-1. Write tests for the PDF reader. Its limits, timeout and refusals have never been run.
-2. Build file storage, then the AI quote reading. Research and design notes are in the two reports.
-3. Continue with the plan's tasks.
+1. Build file storage, then the AI quote reading. Research and design notes are in the two reports.
+2. Continue with the plan's tasks.
 
 **Phase 4**
 1. Finish the draft plan: interfaces, steps, constraints and the items marked OPEN.

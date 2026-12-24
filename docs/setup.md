@@ -7,6 +7,11 @@ All commands run in `backend/`.
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the dependencies
 - Postgres running locally
 
+On Windows, add Postgres's `bin` folder to `PATH` so that `createdb` and `psql` are found, and name
+the user in the database addresses: `postgresql+psycopg://postgres:<password>@localhost/event_planner`.
+The demo in `frontend/` takes the same kind of address, without `+psycopg`, in `DEMO_DATABASE_URL`;
+its database must be named `event_planner_demo`.
+
 ## Databases
 
 Create one database for the app and one for the tests:
@@ -91,6 +96,10 @@ The tests apply migrations to the test database by themselves.
 ```sh
 uv run uvicorn app.main:create_app --factory --reload
 ```
+
+On Windows, starting a single process without `--reload` also needs
+`--loop app.core.event_loop:new_event_loop`, because the default event loop does not work with the
+Postgres driver.
 
 The API listens on port 8000. Check it from another terminal:
 

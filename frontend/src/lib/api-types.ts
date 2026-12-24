@@ -211,6 +211,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/past-events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace */
+        put: operations["replace_past_events__event_id__put"];
+        post?: never;
+        /** Delete */
+        delete: operations["delete_past_events__event_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/past-events/import": {
         parameters: {
             query?: never;
@@ -405,6 +423,11 @@ export interface components {
              */
             created_at: string;
         };
+        /** ClientQuoteRequest */
+        ClientQuoteRequest: {
+            /** Expected Total */
+            expected_total?: number | string;
+        };
         /** ClientQuoteSummary */
         ClientQuoteSummary: {
             /**
@@ -536,11 +559,13 @@ export interface components {
         };
         /**
          * ImportResult
-         * @description What was saved, so the planner can check it.
+         * @description What was saved, so the planner can check it, and which rows were there already.
          */
         ImportResult: {
             /** Imported */
             imported: number;
+            /** Skipped */
+            skipped: components["schemas"]["SkippedRow"][];
             /** Events */
             events: components["schemas"]["PastEventOut"][];
         };
@@ -841,6 +866,18 @@ export interface components {
             year: number;
             /** Charged Amount */
             charged_amount: string | null;
+        };
+        /** SkippedRow */
+        SkippedRow: {
+            /** Row */
+            row: number;
+            /** Name */
+            name: string;
+            /**
+             * Event Date
+             * Format: date
+             */
+            event_date: string;
         };
         /**
          * Stage
@@ -1549,6 +1586,70 @@ export interface operations {
             };
         };
     };
+    replace_past_events__event_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PastEventIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PastEventOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_past_events__event_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     import_file_past_events_import_post: {
         parameters: {
             query?: never;
@@ -1726,7 +1827,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ClientQuoteRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {

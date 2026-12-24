@@ -68,7 +68,7 @@ the move.
 
 **Which past events are used:** completed events in the same workspace, of the same type, with a
 guest count within 30 percent of the new one (the margin is rounded down to whole guests). The
-event itself is excluded, and only the 50 latest by event date are read.
+event itself is excluded, and only the 200 latest by event date are read.
 
 **Each needed category takes the first that exists:**
 

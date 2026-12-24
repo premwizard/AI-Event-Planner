@@ -50,7 +50,7 @@ function isWebAddress(value: string): boolean {
 }
 
 /** Every visitor can read this setting, and a secret key would open the whole database to them. */
-function isSecretKey(key: string): boolean {
+export function isSecretKey(key: string): boolean {
   if (key.startsWith("sb_secret_")) return true;
   // The older keys are tokens that name their role in the middle part.
   const claims = key.split(".")[1]?.replaceAll("-", "+").replaceAll("_", "/");

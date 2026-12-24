@@ -7,16 +7,15 @@ nothing from the app, so it starts without settings or secrets.
 import io
 import json
 import os
-import resource
-import signal
 import sys
 import threading
 import time
 import unicodedata
 from collections import Counter
 
-# The watchdog's exit status, so the parent can tell "out of memory" from a crash.
+# Exit statuses, so the parent can tell a limit from a crash.
 OUT_OF_MEMORY = 77
+OUT_OF_TIME = 78
 # Columns further apart than this share of the text height are separate words.
 TOUCHING = 0.1
 LINE_BREAKS = str.maketrans({"\r": "\n", "\f": "\n", "\v": "\n", "\u2028": "\n", "\u2029": "\n"})
@@ -56,6 +55,10 @@ def page_text(page) -> str:
     if not plain.strip():
         return ""
     if page.rotation:
+        from pypdf import PdfWriter
+
+        # Only a page that belongs to a writer can be turned.
+        page = PdfWriter().add_page(page)
         page.transfer_rotation_to_content()
     arranged = page.extract_text(extraction_mode="layout", layout_mode_strip_rotated=False)
     # The arranged version skips some kinds of embedded text. Never lose any of it.
@@ -113,18 +116,43 @@ def _statm(field: int) -> int | None:
         return None
 
 
+def _windows_memory() -> int:
+    """The peak memory Windows has set aside for this process, in bytes."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        # PROCESS_MEMORY_COUNTERS: two 32-bit numbers, then eight sizes. The last is the peak.
+        _fields_ = [("head", wintypes.DWORD * 2), ("sizes", ctypes.c_size_t * 8)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    ask = kernel.K32GetProcessMemoryInfo
+    ask.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    counters = Counters()
+    if not ask(kernel.GetCurrentProcess(), ctypes.byref(counters), ctypes.sizeof(counters)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return counters.sizes[7]
+
+
 def _memory_used() -> int:
     resident = _statm(1)
     if resident is not None:
         return resident
+    if sys.platform == "win32":
+        return _windows_memory()
+    import resource
+
     # macOS reports the peak, in bytes.
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
 def limit_memory(allowed_growth: int) -> None:
-    """Linux also gets a kernel limit. macOS ignores that, so a thread watches instead."""
+    """Linux also gets a kernel limit. Elsewhere only a thread watches."""
     size = _statm(0)
     if size is not None:
+        import resource
+
         # Room for the watchdog thread's stack and allocator arena.
         ceiling = size + allowed_growth + 100_000_000
         resource.setrlimit(resource.RLIMIT_AS, (ceiling, ceiling))
@@ -138,10 +166,16 @@ def limit_memory(allowed_growth: int) -> None:
     threading.Thread(target=watch, daemon=True).start()
 
 
+def limit_time(seconds: int) -> None:
+    """If the parent is killed, nobody is left to stop this process, so it stops itself."""
+    timer = threading.Timer(seconds, os._exit, (OUT_OF_TIME,))
+    timer.daemon = True
+    timer.start()
+
+
 def main() -> None:
     max_pages, max_characters, max_memory, lifetime = (int(value) for value in sys.argv[1:])
-    # If the parent is killed, nobody is left to stop us; the alarm does.
-    signal.alarm(lifetime)
+    limit_time(lifetime)
     data = sys.stdin.buffer.read()
     import pypdf  # noqa: F401  (loaded first so the limit covers the file, not the library)
 

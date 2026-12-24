@@ -58,6 +58,9 @@ Every error has this shape:
 | 409 | `workspace_exists` | You already have a workspace |
 | 409 | `event_closed` | The event is completed or cancelled |
 | 409 | `use_complete` | Use the complete endpoint to reach `completed` |
+| 409 | `event_not_finished` | The event's date has not come yet, so it cannot be completed |
+| 409 | `past_event_in_use` | The past event has saved client quotes, so it cannot be deleted |
+| 409 | `price_changed` | The price is no longer the `expected_total` that was sent |
 | 409 | `price_incomplete` | A category has no amount; `details` names them |
 | 409 | `price_too_large` | The total does not fit, so it cannot be saved |
 | 409 | `price_unavailable` | The event's stored data cannot be priced |
@@ -67,7 +70,7 @@ Every error has this shape:
 | 422 | `invalid_csv` | The CSV was rejected and nothing was imported |
 | 500 | `internal_error` | Something went wrong; quote the request id |
 | 503 | `server_busy` | No database connection was free; try again |
-| 503 | `database_unavailable` | `/ready` cannot reach the database |
+| 503 | `database_unavailable` | The database cannot be reached |
 | 503 | `login_unavailable` | The signing keys cannot be fetched |
 
 ## Health
@@ -117,6 +120,7 @@ The reply is the whole workspace.
 |---|---|
 | `POST /events` | Create an event (201), with the starting tasks |
 | `GET /events` | List, newest first. Optional `stage` filter |
+| `GET /events/overview` | The events screen: each event with its next task |
 | `GET /events/{id}` | Read one |
 | `PATCH /events/{id}` | Change fields of an active event |
 | `POST /events/{id}/stage` | Move to another stage |
@@ -140,6 +144,20 @@ The reply is the whole workspace.
 
 `GET /events` includes past events too; theirs have an empty `client_name`.
 
+### Overview
+
+`GET /events/overview?today=2027-02-10` takes your own date, because "late" depends on where you
+are. It must be within a day of the date in UTC. `cursor` and `limit` work as in other lists. Each
+item is an event with these fields added:
+
+| Field | Meaning |
+|---|---|
+| `needs_attention` | A task is late or due today, or the event date has passed |
+| `next_task` | `id`, `title` and `due_date`, or `null` |
+| `open_task_dates` | Each day with unfinished work, once, earliest first |
+| `late_count` | Number of late tasks |
+| `latest_quote_total` | What the client was last quoted, or `null` |
+
 ### Stage
 
 `completed` is refused here (409 `use_complete`); `cancelled` is allowed.
@@ -156,7 +174,8 @@ The reply holds the event and the number of tasks left unfinished in the stage i
 
 ### Complete
 
-`costs` must include every category in `needed_categories`.
+`costs` must include every category in `needed_categories`. An event cannot be completed before its
+date (409 `event_not_finished`). One day early is accepted, for time zones ahead of UTC.
 
 ```json
 {"charged_amount": "200000", "costs": {"venue": "65000", "music": "25000"}}
@@ -208,6 +227,8 @@ active one. `due_date` may be `null`. `done` must be `true` or `false`.
 |---|---|
 | `GET /past-events` | List completed events, latest date first |
 | `POST /past-events` | Add one (201) |
+| `PUT /past-events/{id}` | Correct one |
+| `DELETE /past-events/{id}` | Delete one (204, no body) |
 | `POST /past-events/import` | Import a CSV file (201) |
 
 Completed events made in the app are listed here too. `charged_amount` is optional, `costs`
@@ -220,6 +241,12 @@ needs at least one category, the date cannot be in the future, and unknown field
 ```json
 {"id": "923e24c7-40cd-4020-aa0c-816aacce3a17", "name": "Sharma wedding", "event_type": "wedding", "guest_count": 120, "event_date": "2025-02-10", "charged_amount": "420000.00", "costs": {"venue": "100000.00", "catering": "240000.00"}}
 ```
+
+`PUT` takes the same body as `POST` and replaces everything, so send every field. It also sets
+`needed_categories` to the categories that have a cost. Saved client quotes do not change.
+
+`DELETE` is refused for an event with saved client quotes (409 `past_event_in_use`). Both answer
+404 for an event that is not completed.
 
 ### CSV import
 
@@ -240,7 +267,15 @@ A blank cost means the service was not used, and `charged` may be blank. Amounts
 need quotes. At most 1 MB and 1,000 events, saved as UTF-8.
 
 ```json
-{"imported": 1, "events": [{"id": "47640576-c3f0-41ce-b3a9-159e7428935d", "name": "Annual dinner", "event_type": "corporate", "guest_count": 90, "event_date": "2025-12-05", "charged_amount": "210000.00", "costs": {"venue": "60000.00", "catering": "110000.00"}}]}
+{"imported": 1, "skipped": [], "events": [{"id": "47640576-c3f0-41ce-b3a9-159e7428935d", "name": "Annual dinner", "event_type": "corporate", "guest_count": 90, "event_date": "2025-12-05", "charged_amount": "210000.00", "costs": {"venue": "60000.00", "catering": "110000.00"}}]}
+```
+
+An event you already have is left out and listed in `skipped`, so importing a file twice adds
+nothing. Two events are the same when name (ignoring capitals), type, date and guest count match.
+Costs are not compared:
+
+```json
+{"row": 2, "name": "Annual dinner", "event_date": "2025-12-05"}
 ```
 
 One bad row rejects the whole file. Up to 50 problems are listed, with spreadsheet row numbers:
@@ -255,6 +290,7 @@ One bad row rejects the whole file. Up to 50 problems are listed, with spreadshe
 |---|---|
 | `GET /events/{id}/price` | The suggested price |
 | `PUT /events/{id}/price` | Set the charge and your own amounts |
+| `POST /events/{id}/price/preview` | The price with a charge and amounts you are trying; saves nothing |
 | `POST /events/{id}/client-quotes` | Save the current price as the next version (201) |
 | `GET /events/{id}/client-quotes` | List versions, newest first |
 | `GET /client-quotes/{quote_id}` | A saved quote with all its detail |
@@ -262,7 +298,7 @@ One bad row rejects the whole file. Up to 50 problems are listed, with spreadshe
 
 The rules and a worked example are in [Architecture](architecture.md#pricing-rules).
 
-`GET /events/{id}/price`:
+`GET /events/{id}/price`, shortened. The fields left out are listed below:
 
 ```json
 {"lines": [{"category": "venue", "amount": "134832.00", "low": "112360.00", "high": "159000.00", "basis": "past_events", "match_count": 3, "low_confidence": false}, {"category": "catering", "amount": "337080.00", "low": "333900.00", "high": "370788.00", "basis": "past_events", "match_count": 3, "low_confidence": false}], "cost": "471912.00", "cost_low": "446260.00", "cost_high": "529788.00", "fee": "0.00", "subtotal": "566294.40", "tax": "101932.99", "total": "668227.39", "complete": true, "charge_kind": "markup", "charge_value": "20.00", "similar_events": [{"id": "45fdaa8d-045d-46c5-a934-19c8af8e8af9", "name": "Khan wedding", "guest_count": 180, "year": 2026, "charged_amount": "660000.00"}]}
@@ -272,14 +308,31 @@ The rules and a worked example are in [Architecture](architecture.md#pricing-rul
 `past_events` or `missing`. When a line is missing, its amount and all the totals are `null` and
 `complete` is `false`.
 
+The reply also has:
+
+| Field | Meaning |
+|---|---|
+| `missing` | Categories without an amount |
+| `known_cost`, `known_charge`, `known_total` | The same sums for the priced lines only; `null` when there are none |
+| `lines[].per_guest` | The amount per guest, for catering only |
+| `lines[].evidence` | The past events behind the line: `event_id`, `name`, `guest_count`, `amount` (adjusted) and `per_guest` |
+
 `PUT /events/{id}/price` replaces the charge and all your amounts, so send all three fields.
 Use `"overrides": {}` to go back to suggestions. It replies like `GET`.
+`POST /events/{id}/price/preview` takes the same body.
 
 ```json
 {"charge_kind": "percent_fee", "charge_value": "10", "overrides": {"venue": "140000"}}
 ```
 
-`POST /events/{id}/client-quotes` has no body. Its reply, also returned by
+`POST /events/{id}/client-quotes` may be sent without a body. To be sure the client is offered the
+price you saw, send it; if the price has changed since, nothing is saved (409 `price_changed`):
+
+```json
+{"expected_total": "619249.84"}
+```
+
+The reply, also returned by
 `GET /client-quotes/{quote_id}`, includes vendor costs and is for the planner only:
 
 ```json

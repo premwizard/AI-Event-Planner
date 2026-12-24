@@ -14,11 +14,17 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import create_engine, create_session_factory, get_session
+from app.core.event_loop import new_event_loop
 from app.core.settings import Settings
 from app.main import create_app
 from app.models.workspace import Workspace
 from tests.database_guard import require_test_database
 from tests.factories import create_event, event_data
+
+
+def pytest_asyncio_loop_factories(config, item):
+    """Run tests on the same event loop as the API."""
+    return {"api": new_event_loop}
 
 
 class TestEnvironment(BaseSettings):

@@ -8,7 +8,7 @@ All commands run in `backend/`.
 uv run pytest
 ```
 
-- `tests/unit/` tests the rules (pricing, stages, CSV parsing, keys, settings) without a
+- `tests/unit/` tests the rules (pricing, stages, CSV parsing, PDF reading, keys, settings) without a
   database.
 - `tests/integration/` calls the API against the database in `TEST_DATABASE_URL`, after applying
   the real migrations. It covers CORS, workspace isolation, query counts that stay constant as
@@ -78,14 +78,18 @@ without running the test.
 
 ## Results
 
-Measured on 24 December 2026: 1,520 requests, none failed, 25 requests per second.
+Measured on 24 December 2026: 1,466 requests, none failed, 25 requests per second.
 
 | Endpoint | Requests | Failed | p50 ms | p95 ms | Max ms | p95 limit ms |
 |---|---|---|---|---|---|---|
-| `GET /events` | 483 | 0 | 7 | 16 | 84 | 200 |
-| `GET /events/{id}` | 407 | 0 | 4 | 9 | 108 | 200 |
-| `GET /events/{id}/price` | 319 | 0 | 13 | 24 | 103 | 200 |
-| `PATCH /tasks/{id}` | 188 | 0 | 6 | 13 | 77 | 300 |
-| `PATCH /events/{id}` | 123 | 0 | 5 | 11 | 23 | 300 |
+| `GET /events` | 416 | 0 | 7 | 12 | 49 | 200 |
+| `GET /events/{id}` | 452 | 0 | 6 | 11 | 62 | 200 |
+| `GET /events/{id}/price` | 289 | 0 | 28 | 70 | 107 | 200 |
+| `PATCH /tasks/{id}` | 180 | 0 | 8 | 25 | 49 | 300 |
+| `PATCH /events/{id}` | 129 | 0 | 7 | 14 | 35 | 300 |
 
-Machine: Apple M2, 8 GB, PostgreSQL 14.19, Python 3.12. The API, Postgres and the load generator shared the machine, and other work was running on it, so an idle machine should do at least as well.
+Machine: Intel Core i5-11260H, Windows 11, PostgreSQL 18, Python 3.12. The API, Postgres and the
+load generator shared the machine.
+
+A price read for an event with 999 similar past events, of which the latest 200 are used, took
+26 ms at p50 and 65 ms at p95 with one user (100 reads).

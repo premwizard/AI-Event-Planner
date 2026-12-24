@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 # Run as a plain script, Python would only look for imports in this folder.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from app.core.event_loop import new_event_loop  # noqa: E402
 from tests.load import config  # noqa: E402
 from tests.load.seed_data import build_workspace  # noqa: E402
 
@@ -111,7 +112,7 @@ def main() -> None:
     create_database(url)
     migrate(url)
     config.WORK_DIR.mkdir(mode=0o700, exist_ok=True)
-    seeded = asyncio.run(fill(url))
+    seeded = asyncio.run(fill(url), loop_factory=new_event_loop)
     write_keys()
     config.SEED_FILE.write_text(json.dumps(seeded))
     others = OTHER_WORKSPACES * OTHER_EVENTS
