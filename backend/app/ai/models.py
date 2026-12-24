@@ -25,7 +25,7 @@ class AIError(Exception):
         self.code = code
 
 
-def build_model(settings: Settings) -> BaseChatModel | None:
+def build_model(settings: Settings, timeout: float | None = None) -> BaseChatModel | None:
     """None when no key is set. The rest of the app works without one."""
     key = settings.ai_api_key.get_secret_value().strip()
     if not key or not settings.ai_model.strip():
@@ -35,8 +35,8 @@ def build_model(settings: Settings) -> BaseChatModel | None:
         api_key=key,
         # The same document should give the same answer.
         temperature=0,
-        timeout=settings.ai_timeout_seconds,
-        # The job queue tries again later, after a wait that is long enough to help.
+        timeout=timeout or settings.ai_timeout_seconds,
+        # The job queue and the assistant try again themselves, each after its own wait.
         max_retries=1,
     )
 

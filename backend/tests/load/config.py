@@ -18,6 +18,10 @@ API_LOG = WORK_DIR / "api.log"
 HOST = "127.0.0.1"
 
 USERS = 50
+# Planners who ask the assistant one question after the other, beside the 50.
+ANSWERS = int(os.environ.get("LOAD_ANSWERS", "10"))
+# Between two words of the stand-in for the model, so that an answer takes about 7 seconds.
+WORD_SECONDS = 0.1
 SPAWN_RATE = 10  # users started per second
 SECONDS = int(os.environ.get("LOAD_SECONDS", "60"))  # measured time, after every user has started
 PAUSE_SECONDS = (1, 3)  # how long a planner looks at a screen before the next request

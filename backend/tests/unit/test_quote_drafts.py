@@ -128,17 +128,19 @@ def test_a_percentage_is_not_a_deposit_amount():
 
 PRICES = "Hall 5,000.00\nTotal 5,000.00\n"
 QUESTION, NOTHING = "question", "nothing"
+# A sign that several countries share: a question only where the workspace does not use it.
+SHARED_RS = "shared rs"
 
 
 @pytest.mark.parametrize(
     "text,claim,expected",
     [
         # The document names one currency. What the model says does not matter.
-        ("Total Rs 5,000", None, "INR"),
+        ("Total Rs 5,000", None, SHARED_RS),
         ("Total Rs 5,000", ("INR", "Total Rs 5,000"), "INR"),
-        ("Total Rs 5,000", ("USD", "Total Rs 5,000"), "INR"),
+        ("Total Rs 5,000", ("USD", "Total Rs 5,000"), QUESTION),
         ("Prices in USD", None, "USD"),
-        ("Prices in USD", ("INR", "Prices in USD"), "USD"),
+        ("Prices in USD", ("INR", "Prices in USD"), QUESTION),
         ("Amount (EUR)", None, "EUR"),
         ("Total \u20ac 5.000,00", ("Euro", "Total \u20ac 5.000,00"), "EUR"),
         ("Total USD 500 ($)", None, "USD"),
@@ -149,11 +151,11 @@ QUESTION, NOTHING = "question", "nothing"
         # It names an unclear one, or several.
         ("Prices in $", None, QUESTION),
         ("Prices in $", ("INR", "Prices in $"), QUESTION),
-        ("Prices in $", ("USD", "Prices in $"), QUESTION),
+        ("Prices in $", ("USD", "Prices in $"), "USD"),
         ("Total Sri Lankan Rs 5,000", ("INR", "Total Sri Lankan Rs 5,000"), QUESTION),
         ("PKR Rs. 500", ("INR", "PKR Rs. 500"), QUESTION),
         ("Dhs 5,000", None, QUESTION),
-        ("Total \u0e3f 5,000", None, QUESTION),
+        ("Total \u0e3f 5,000", None, "THB"),
         ("Total Rs 5,000\nAbout USD 60", None, QUESTION),
         # Several, and the model points at the words that settle it.
         ("Total Rs 5,000\nAbout USD 60", ("INR", "Total Rs 5,000"), "INR"),
@@ -164,7 +166,7 @@ QUESTION, NOTHING = "question", "nothing"
         ("Butter, 5 pounds of it", None, NOTHING),
         ("Australian wines, British staff, ALL PRICES, TOP TABLE", None, NOTHING),
         ("Pay to our bank: USD account, SWIFT ABCD", None, NOTHING),
-        ("Total Rs 5,000\nPay to our bank: USD account", None, "INR"),
+        ("Total Rs 5,000\nPay to our bank: USD account", None, SHARED_RS),
         ("Pay USD 5,000 to our bank account", None, "USD"),
         # A name that only the model knows.
         ("500 taler", ("taler", "500 taler"), QUESTION),
@@ -172,13 +174,25 @@ QUESTION, NOTHING = "question", "nothing"
 )
 def test_the_document_decides_about_its_currency(text, claim, expected):
     claim = claim and found(*claim)
-    quote = draft(PRICES + text, currency=claim)
+    facts = {}
+    if claim and text == "Total Rs 5,000\nAbout USD 60":
+        # Only the line of the real total settles a mixed quote.
+        facts["total"] = found("5000.00", "Total Rs 5,000")
+    quote = draft(PRICES + text, currency=claim, **facts)
     source = quote.sources.get("currency")
     if expected == NOTHING:
         assert (quote.currency, source) == (None, None)
     elif expected == QUESTION:
         assert (quote.currency, source["verified"]) == (None, False)
         assert source["words"] in PRICES + text
+    elif expected == SHARED_RS:
+        asking = {
+            workspace: any(
+                p.field == "currency" for p in check_quote(quote, date(2026, 12, 1), workspace)
+            )
+            for workspace in ("INR", "LKR", "USD")
+        }
+        assert (quote.currency, asking) == (None, {"INR": False, "LKR": False, "USD": True})
     else:
         assert (quote.currency, source["verified"]) == (expected, True)
 

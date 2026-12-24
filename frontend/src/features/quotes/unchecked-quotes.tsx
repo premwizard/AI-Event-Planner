@@ -1,5 +1,5 @@
 import { TextLink } from "@/components/text-link";
-import { documentPath, isBeingRead, useDocuments, type DocumentRecord } from "@/features/documents/document-api";
+import { documentPath, isBeingRead, readingState, useDocuments } from "@/features/documents/document-api";
 import { quotePath, type QuoteSummary } from "./quote-api";
 
 interface UncheckedQuotesProps {
@@ -23,7 +23,7 @@ export function UncheckedQuotes({ eventId, quotes }: UncheckedQuotesProps) {
           <Row
             key={document.id}
             name={document.filename}
-            state={stateOf(document)}
+            state={readingState(document)}
             href={documentPath(eventId, document.id)}
             action={isBeingRead(document) ? "Open" : "See why"}
           />
@@ -40,11 +40,6 @@ export function UncheckedQuotes({ eventId, quotes }: UncheckedQuotesProps) {
       </ul>
     </section>
   );
-}
-
-function stateOf(document: DocumentRecord): string {
-  if (!isBeingRead(document)) return "Not read";
-  return document.failure ? "Waiting for the AI service" : "Being read";
 }
 
 function Row({ name, state, href, action }: { name: string; state: string; href: string; action: string }) {

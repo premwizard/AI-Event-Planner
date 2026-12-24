@@ -1,4 +1,4 @@
-"""50 planners reading and editing their events, judged against the response time targets.
+"""50 planners reading and editing their events while 10 others ask the assistant.
 
 Started by run.py. It needs the login token and ids that seed.py writes.
 """
@@ -6,6 +6,7 @@ Started by run.py. It needs the login token and ids that seed.py writes.
 import json
 import random
 import sys
+import uuid
 from pathlib import Path
 
 from locust import FastHttpUser, between, events, task
@@ -16,6 +17,10 @@ from tests.load import config  # noqa: E402
 
 SEEDED = json.loads(config.SEED_FILE.read_text())
 TOKEN = SEEDED["token"]
+
+
+# Handed out one by one: two questions about the same event would be refused.
+ASKERS = list(SEEDED["askers"])
 
 
 class Planner(FastHttpUser):
@@ -51,6 +56,28 @@ class Planner(FastHttpUser):
         self.client.patch(f"/events/{event_id}", json=body, name="/events/{id}")
 
 
+class Asker(FastHttpUser):
+    """Keeps one answer streaming all the time."""
+
+    fixed_count = config.ANSWERS
+    wait_time = between(0, 1)
+
+    def on_start(self):
+        self.asker = ASKERS.pop()
+
+    @task
+    def ask(self):
+        headers = {"Authorization": f"Bearer {self.asker['token']}"}
+        body = {"question": "What is the deposit?", "request_id": str(uuid.uuid4())}
+        path = f"/events/{self.asker['event_id']}/assistant/questions"
+        with self.client.post(
+            path, json=body, headers=headers, name="answers", catch_response=True
+        ) as reply:
+            # A failed answer also arrives with status 200.
+            if reply.status_code != 200 or "event: done" not in (reply.text or ""):
+                reply.failure(f"No answer: {reply.status_code}")
+
+
 def judge(label: str, entry, limit: int) -> bool:
     """Print one result line and say whether it met the target."""
     p50 = entry.get_response_time_percentile(0.50) or 0
@@ -70,6 +97,7 @@ def report(environment, **_):
     heading = f"\n{'endpoint':28}{'requests':>9}{'failed':>8}{'p50 ms':>8}{'p95 ms':>8}"
     print(heading + f"{'max ms':>8}{'limit ms':>9}")
     results = []
+    answers = stats.entries.pop(("answers", "POST"), None)
     for (name, method), entry in sorted(stats.entries.items()):
         limit = config.READ_LIMIT_MS if method == "GET" else config.SAVE_LIMIT_MS
         results.append(judge(f"{method} {name}", entry, limit))
@@ -83,5 +111,12 @@ def report(environment, **_):
     )
     # Five endpoints are expected; fewer means part of the mix never ran.
     passed = len(results) == 5 and all(results)
+    if config.ANSWERS:
+        done = answers.num_requests - answers.num_failures if answers else 0
+        seconds = answers.median_response_time / 1000 if answers else 0
+        print(
+            f"{config.ANSWERS} answers streaming beside them: {done} finished, {seconds:.1f} s each."
+        )
+        passed = passed and done > 0 and answers.num_failures == 0
     print("RESULT: targets met" if passed else "RESULT: TARGETS MISSED")
     environment.process_exit_code = 0 if passed else 1

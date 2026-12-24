@@ -64,6 +64,22 @@ numbers and another currency. Run it
 after changing the model or the instructions in `app/ai/prompts.py`. It takes about a minute and uses
 some of the free requests, so it is not part of the tests.
 
+## Searching documents
+
+```sh
+uv run python -m evals.assistant.run --search-only
+```
+
+It asks 42 questions in English, Hindi and Hindi in Latin letters about the invented documents in
+`evals/assistant/documents.py`, 12 of which the documents do not answer. It prints the pages that were
+missed, what came back for the 12, the similarities, and a table for several minimums. Run it after
+changing the embedding model, the size of passages or `MIN_SIMILARITY` in `app/services/search.py`.
+It judges nothing itself: compare the table with the one from before. The column "page first" can differ
+by one between two equal runs, because passages of equal rank are ordered by their random ids.
+
+It needs no AI key. It uses `TEST_DATABASE_URL`, where it applies the migrations and rolls back every
+row, and the model in `EMBEDDING_MODEL`, which must already be in `EMBEDDING_FOLDER`.
+
 ## Load test
 
 ```sh

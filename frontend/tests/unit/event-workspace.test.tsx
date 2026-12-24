@@ -15,6 +15,7 @@ function open(event = eventWith(), more: Record<string, unknown> = {}) {
     "GET /events/e1": () => current,
     "GET /events/e1/price": priceWith(),
     "GET /events/e1/tasks": { items: [taskWith("Call")], next_cursor: null },
+    "GET /events/e1/assistant": { ready: true, documents: 1, runs: [] },
     "POST /events/e1/stage": (body: unknown) => {
       const { stage } = body as Pick<typeof event, "stage">;
       const unfinished_tasks = current.stage === "inquiry" ? 2 : 0;

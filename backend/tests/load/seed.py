@@ -26,6 +26,7 @@ from app.models.user import User  # noqa: E402
 from app.services.accounts import start_login  # noqa: E402
 from tests.load import config  # noqa: E402
 from tests.load.seed_data import build_workspace  # noqa: E402
+from tests.load.seed_questions import build_asker  # noqa: E402
 
 # The first one is the workspace under test. The rest make filtering by workspace matter:
 # without them every index would look equally good.
@@ -81,13 +82,14 @@ async def fill(url: str) -> dict:
         for number in range(OTHER_WORKSPACES):
             name = f"Other planner {number + 1}"
             await build_workspace(session, uuid.uuid4(), name, OTHER_EVENTS, chooser)
+        askers = [await build_asker(session, n, chooser) for n in range(config.ANSWERS)]
 
     # Without fresh statistics the planner guesses, and the first run measures the guesses.
     async with engine.connect() as connection:
         autocommit = await connection.execution_options(isolation_level="AUTOCOMMIT")
         await autocommit.exec_driver_sql("VACUUM ANALYZE")
     await engine.dispose()
-    return {"token": login.token} | ids
+    return {"token": login.token, "askers": askers} | ids
 
 
 def write_private(path, data: bytes) -> None:
@@ -103,7 +105,7 @@ def main() -> None:
     migrate(url)
     config.WORK_DIR.mkdir(mode=0o700, exist_ok=True)
     seeded = asyncio.run(fill(url), loop_factory=new_event_loop)
-    write_private(config.SEED_FILE, json.dumps(seeded).encode())
+    write_private(config.SEED_FILE, json.dumps(seeded, default=str).encode())
     others = OTHER_WORKSPACES * OTHER_EVENTS
     print(f"Seeded {MAIN_EVENTS} events in the main workspace and {others} in others.")
     print(f"Login token and ids are in {config.WORK_DIR}")

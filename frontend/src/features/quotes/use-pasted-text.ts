@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLeaveWarning } from "@/features/settings/use-leave-warning";
-import { keepWork, loadText, workNames } from "./unsaved-work";
+import { keepWork, loadText } from "./unsaved-work";
 
-/** The words of a quote that were pasted but not sent yet. Kept as other unsaved work is. */
-export function usePastedText(userId: string, eventId: string) {
-  const name = workNames.pastedText(eventId);
+/** Words that were pasted but not sent yet. Kept under this name, as other unsaved work is. */
+export function usePastedText(userId: string, name: string) {
   const [text, setText] = useState(() => loadText(userId, name));
   const [sent, setSent] = useState(false);
   const unsent = !sent && text.trim() !== "";

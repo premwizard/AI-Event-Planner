@@ -1,7 +1,8 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QuoteForm } from "@/features/quotes/quote-form";
 import { QuoteScreen } from "@/features/quotes/quote-screen";
 import { TypeQuote } from "@/features/quotes/type-quote";
 import { ApiError, networkError } from "@/lib/api-error";
@@ -17,6 +18,14 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
+type Answer = { ok: () => void; fail: (error?: Error) => void };
+const answers: Answer[] = [];
+afterEach(async () => {
+  // A save without an answer would still count as running in the next test.
+  // An answer can lead to one more save.
+  while (answers.length > 0) await act(async () => answers.splice(0).forEach((one) => one.ok()));
+});
+
 const CREATE = "POST /events/e1/vendor-quotes";
 const SAVE = "PUT /vendor-quotes/q1";
 type Sent = { request_id: string; vendor_name: string; terms: string };
@@ -26,7 +35,6 @@ const kept = () => JSON.stringify(sessionStorage);
 
 /** Every save waits until the test answers it. */
 function open(form = <TypeQuote eventId="e1" />) {
-  const answers: { ok: () => void; fail: (error?: Error) => void }[] = [];
   const later = () =>
     new Promise((resolve, reject) => {
       answers.push({ ok: () => resolve(quoteWith()), fail: (error = networkError()) => reject(error) });
@@ -182,4 +190,17 @@ describe("closing the tab", () => {
     await answer(0, "ok");
     expect(asks()).toBe(false);
   });
+});
+
+it("offers a failed quote at the one that its document got meanwhile", async () => {
+  const { answer } = open(<QuoteForm eventId="e1" quote={null} documentId="d1" />);
+  await leaveWhileSaving("First");
+  await press("Other page");
+  await leaveWhileSaving("Second");
+  await answer(1, "ok");
+  await answer(0, "fail");
+  cleanup();
+  open(<QuoteScreen eventId="e1" quoteId="q1" />);
+  expect(await field("Vendor")).toHaveValue("First");
+  expect(screen.getByText("This quote has changed")).toBeInTheDocument();
 });

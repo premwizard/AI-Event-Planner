@@ -5,6 +5,7 @@ import { Button } from "@/components/button";
 import { Figure } from "@/components/figure";
 import { LoadingLines } from "@/components/loading-lines";
 import { TextLink } from "@/components/text-link";
+import { documentsPath } from "@/features/documents/document-api";
 import { pricePath } from "@/features/events/event-queries";
 import { quotesPath } from "@/features/quotes/quote-api";
 import { messageFor } from "@/lib/api-error";
@@ -25,7 +26,12 @@ export function PriceLedger({ event, closed }: { event: EventRecord; closed: boo
     <section aria-labelledby="money">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 id="money">Vendors and budget</h2>
-        {!closed && <TextLink look="plain" className="-my-2" href={quotesPath(event.id)}>Vendor quotes</TextLink>}
+        {!closed && (
+          <div className="-my-2 flex gap-x-4">
+            <TextLink look="plain" href={quotesPath(event.id)}>Vendor quotes</TextLink>
+            <TextLink look="plain" href={documentsPath(event.id)}>Documents</TextLink>
+          </div>
+        )}
       </div>
       {price ? (
         <PriceLines price={price} eventId={event.id} closed={closed} />

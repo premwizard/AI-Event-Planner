@@ -110,6 +110,7 @@ async def build_workspace(
 
     editable = {event.id for event in active}
     return {
+        "workspace_id": workspace.id,
         "event_ids": [str(event.id) for event in events],
         "active_event_ids": [str(event.id) for event in active],
         "task_ids": [str(task.id) for task in tasks if task.event_id in editable],

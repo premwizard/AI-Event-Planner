@@ -1,8 +1,8 @@
 """Parses one PDF in its own process, and cleans extracted text.
 
 Run as a script: PDF on standard input, one JSON answer on standard output. It imports nothing
-from the app but its neighbours pdf_layout.py and pdf_drawing.py, so it starts without settings
-or secrets.
+from the app but its neighbours pdf_layout.py, pdf_drawing.py and quote_currency_lists.py, so it
+starts without settings or secrets.
 """
 
 import io
@@ -24,19 +24,6 @@ MAX_EXTRA = 1024
 # How a correction begins, and words that only stand inside a PDF.
 PART_OF_PDF = re.compile(
     rb"\A\d|\A%(?:[\x80-\xff]|PDF|PD?\Z|\Z)|\d\s+\d+\s+obj|xref|trailer|endstream|endobj"
-)
-# An amount in a few words: with a currency, with thousands or decimals, or four digits or more
-# that are not a year. Dates, times, page numbers and phone numbers are none.
-AMOUNT = re.compile(
-    r"""(?<![\w.,:/+-]) (?<!\d[ ])
-    (?: (?:[$\u20ac\u00a3\u20b9]|rs\.?|inr|usd|eur|gbp) \s* \d
-      | (?: [1-9]\d{0,2} (?:[.,'\u2019]\d{2,3})* [.,'\u2019]\d{3} (?:[.,]\d{1,2})?
-          | [1-9]\d{0,2} (?:[ ]\d{3})+
-          | \d+[.,]\d{2}
-          | (?!(?:19|20)\d\d\b) \d{4,}
-        ) (?![\w:/+-]|[.,]\d|[ ]\d)
-    )""",
-    re.VERBOSE | re.IGNORECASE,
 )
 LINE_BREAKS = str.maketrans({"\r": "\n", "\f": "\n", "\v": "\n", "\u2028": "\n", "\u2029": "\n"})
 
@@ -76,6 +63,31 @@ def check_ending(data: bytes) -> None:
         raise Refused("damaged")
 
 
+def amount_pattern() -> re.Pattern:
+    """An amount in a few words: with a currency or "/-", with thousands or decimals, or four
+    digits or more that are not a year. Dates, times, page numbers and phone numbers are none."""
+    from quote_currency_lists import CODES, NEVER_CODES, ONLY_IN_CAPITALS, USED_BY
+
+    signs = "".join(sign for sign in USED_BY if len(sign) == 1 and not sign.isalpha())
+    codes = "|".join(sorted(CODES - NEVER_CODES - ONLY_IN_CAPITALS))
+    capitals = "|".join(sorted(ONLY_IN_CAPITALS))
+    words = rf"(?:rs|{codes}|(?-i:{capitals}))"
+    return re.compile(
+        rf"""(?<![\w.,:/+-]) (?<!\d[ ])
+        (?: (?:[{signs}]|{words}\.?) \s* \d
+          | (?: \d{{1,3}} (?:[.,'\u2019 ]\d{{2,3}})* [.,'\u2019 ]\d{{3}} (?:[.,]\d{{1,2}})?
+              | \d+ (?:[.,]\d{{1,2}})?
+            ) (?: \s?[{signs}] | \s?{words}\b | \s?/-(?![\w/]) )
+          | (?: [1-9]\d{{0,2}} (?:[.,'\u2019]\d{{2,3}})* [.,'\u2019]\d{{3}} (?:[.,]\d{{1,2}})?
+              | [1-9]\d{{0,2}} (?:[ ]\d{{3}})+
+              | \d+[.,]\d{{2}}
+              | (?!(?:19|20)\d\d\b) \d{{4,}}
+            ) (?![\w:/+-]|[.,]\d|[ ]\d)
+        )""",
+        re.VERBOSE | re.IGNORECASE,
+    )
+
+
 def read_pdf(data: bytes, max_pages: int, max_characters: int) -> dict:
     from pdf_layout import read_page
     from pypdf import PasswordType, PdfReader
@@ -96,8 +108,9 @@ def read_pdf(data: bytes, max_pages: int, max_characters: int) -> dict:
         if total > max_characters:
             raise Refused("too_much_text")
     # Little text on a picture may be all there is, or a footer. An amount decides.
+    amount = amount_pattern()
     if not any(
-        text.strip() and (number not in unread or AMOUNT.search(text))
+        text.strip() and (number not in unread or amount.search(text))
         for number, text in enumerate(pages, 1)
     ):
         raise Refused("image_only" if unread else "empty")

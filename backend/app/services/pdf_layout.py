@@ -10,6 +10,7 @@ pdf_drawing.py. It uses private parts of pypdf, as that file does.
 import math
 from collections import Counter
 from dataclasses import dataclass
+from statistics import median_low
 from typing import NamedTuple
 
 from pdf_drawing import Drawing, Piece
@@ -37,7 +38,7 @@ LARGE_PICTURE = 0.25
 ORDINALS = "snrt"
 # In degrees. Pieces this close in direction are read together, so a crooked scan keeps its rows.
 SAME_DIRECTION = 2
-# This close to a quarter turn text counts as straight.
+# This close to a quarter turn text counts as straight. Only straight pieces are ever joined.
 STRAIGHT = 0.1
 
 
@@ -80,46 +81,95 @@ class _Placed(NamedTuple):
     end: float
     baseline: float
     height: float
+    # At a slant the places are less exact, so slanted pieces are never joined.
+    straight: bool
 
 
-class _Direction:
-    """Everything on the page that runs the same way."""
+class _Slanted(NamedTuple):
+    piece: Piece
+    angle: float
+    straight: bool
 
-    def __init__(self, angle: float) -> None:
-        quarter = round(angle / 90) * 90
-        self.straight = abs(angle - quarter) <= STRAIGHT
-        self.angle = quarter if self.straight else angle
-        self.right = math.cos(math.radians(self.angle))
-        self.up = math.sin(math.radians(self.angle))
-        self.pieces: list[_Placed] = []
 
-    def holds(self, angle: float) -> bool:
-        apart = abs((angle - self.angle + 180) % 360 - 180)
-        # Straight text is kept apart from the rest, because only its pieces may be joined.
-        return apart <= (STRAIGHT if self.straight else SAME_DIRECTION)
+def _slanted(piece: Piece) -> _Slanted:
+    angle = math.degrees(math.atan2(piece.up, piece.right))
+    return _Slanted(piece, angle, abs(angle - _quarter(angle)) <= STRAIGHT)
 
-    def add(self, piece: Piece) -> None:
-        start = piece.x * self.right + piece.y * self.up
-        baseline = piece.y * self.right - piece.x * self.up
+
+def _quarter(angle: float) -> float:
+    return round(angle / 90) * 90
+
+
+def _turn(start: float, end: float) -> float:
+    """The degrees from one angle to another, the short way round."""
+    return (end - start + 180) % 360 - 180
+
+
+def _place(pieces: list[_Slanted], angle: float) -> list[_Placed]:
+    right, up = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    placed = []
+    for piece, _, straight in pieces:
+        start = piece.x * right + piece.y * up
+        baseline = piece.y * right - piece.x * up
         end = start + piece.width
-        self.pieces.append(_Placed(piece.text, start, end, baseline, piece.height))
+        placed.append(_Placed(piece.text, start, end, baseline, piece.height, straight))
+    return placed
 
 
-def _directions(pieces: list[Piece]) -> list[_Direction]:
-    """The usual direction first, then the others as they appear."""
-    usual = _Direction(0)
-    found = [usual]
-    for piece in pieces:
-        if piece.up == 0 and piece.right > 0:
-            usual.add(piece)
-            continue
-        angle = math.degrees(math.atan2(piece.up, piece.right))
-        direction = next((one for one in found if one.holds(angle)), None)
-        if direction is None:
-            direction = _Direction(angle)
-            found.append(direction)
-        direction.add(piece)
-    return found
+def _common_angle(pieces: list[_Slanted]) -> float:
+    """The angle most of the text is at or around, which is a quarter turn if that holds as much."""
+    amounts = Counter()
+    for piece, angle, _ in pieces:
+        amounts[round(angle * 10) % 3600] += len(piece.text)
+
+    def text_near(tenth: int, reach: int) -> list[tuple[int, int]]:
+        near = range(-reach, reach + 1)
+        return [(abs(by), amounts.get((tenth + by) % 3600, 0)) for by in near]
+
+    def held(tenth: int) -> int:
+        return sum(amount for _, amount in text_near(tenth, SAME_DIRECTION * 10))
+
+    def rank(tenth: int) -> tuple[int, float]:
+        # What is nearer counts for more. Looking twice as far finds the middle of mixed angles.
+        reach = 2 * SAME_DIRECTION * 10
+        text = sum(amount * (reach - by) for by, amount in text_near(tenth, reach))
+        return text, -abs(tenth / 10 - _quarter(tenth / 10))
+
+    # Mixed angles within the reach are 41 at most. The limit keeps a page of all angles quick.
+    common = max((tenth for tenth, _ in amounts.most_common(100)), key=rank)
+    quarter = _quarter(common / 10) * 10
+    return (quarter if held(quarter) >= held(common) else common) / 10
+
+
+def _in_rows(pieces: list[_Slanted], near: float) -> list[_Placed]:
+    """Turned so that the pieces share as few baselines as possible. Words can lean on a level
+    page, so their own angle is not always that of the rows."""
+    turns = [_turn(near, piece.angle) for piece in pieces]
+    angles = (near + median_low(turns), _quarter(near), near + sum(turns) / len(turns))
+    step = 2 * SAME * sum(piece.height for piece, _, _ in pieces) / len(pieces) or 1
+
+    def baselines(angle: float) -> int:
+        right, up = math.cos(math.radians(angle)) / step, math.sin(math.radians(angle)) / step
+        return len({round(piece.y * right - piece.x * up) for piece, _, _ in pieces})
+
+    return _place(pieces, min(dict.fromkeys(angles), key=baselines))
+
+
+def _directions(pieces: list[Piece]) -> list[list[_Placed]]:
+    """What runs the same way, by itself. The usual direction first, then the others as they
+    appear."""
+    left = [_slanted(piece) for piece in pieces]
+    if all(piece.angle == 0 for piece in left):
+        return [_place(left, 0)]
+    found = []
+    while left:
+        common = _common_angle(left)
+        near = [round(abs(_turn(common, piece.angle)), 1) <= SAME_DIRECTION for piece in left]
+        held = [piece for piece, is_near in zip(left, near, strict=True) if is_near]
+        left = [piece for piece, is_near in zip(left, near, strict=True) if not is_near]
+        level = abs(_turn(0, common)) <= SAME_DIRECTION
+        found.append((not level, pieces.index(held[0].piece), _in_rows(held, common)))
+    return [placed for *_, placed in sorted(found, key=lambda one: one[:2])]
 
 
 def _in_number(character: str) -> bool:
@@ -144,6 +194,8 @@ def _lines(pieces: list[_Placed]) -> list[list[_Placed]]:
 
 def _belong_together(left: _Placed, right: _Placed) -> bool:
     """Whether two neighbours are parts of one word or number."""
+    if not (left.straight and right.straight):
+        return False
     gap, before, after = right.start - left.end, left.text[-1], right.text[0]
     if before.isdigit() and after in ORDINALS and abs(gap) <= LETTER_GAP * left.height:
         # A raised "th" cannot change a number, and dates are looked for as "28th".
@@ -160,7 +212,36 @@ def _belong_together(left: _Placed, right: _Placed) -> bool:
     return -overlap * height <= gap <= DIGIT_GAP * height
 
 
-def _arrange(pieces: list[_Placed], straight: bool) -> str:
+def _whole_words(pieces: list[_Placed]) -> list[_Placed]:
+    """Joins what belongs together before the lines are made, so that no other row, or larger text
+    beside it, can come in between."""
+    rows: list[list[_Placed]] = []
+    for piece in sorted(pieces, key=lambda piece: piece.baseline):
+        if rows and piece.baseline - rows[-1][-1].baseline <= SAME * piece.height:
+            rows[-1].append(piece)
+        else:
+            rows.append([piece])
+    words = []
+    for row in rows:
+        row.sort(key=lambda piece: piece.start)
+        parts, last = [], None
+        for piece in row:
+            if last and not _belong_together(last, piece):
+                words.append(_joined(parts))
+                parts = []
+            parts.append(piece)
+            last = piece
+        words.append(_joined(parts))
+    return words
+
+
+def _joined(parts: list[_Placed]) -> _Placed:
+    if len(parts) == 1:
+        return parts[0]
+    return parts[0]._replace(text="".join(part.text for part in parts), end=parts[-1].end)
+
+
+def _arrange(pieces: list[_Placed]) -> str:
     if not pieces:
         return ""
     start = min(piece.start for piece in pieces)
@@ -168,11 +249,10 @@ def _arrange(pieces: list[_Placed], straight: bool) -> str:
     # A little less than the average letter, so that columns rarely run into each other.
     letter = width / (1.25 * sum(len(piece.text) for piece in pieces))
     lines = []
-    for pieces_of_line in _lines(pieces):
+    for pieces_of_line in _lines(_whole_words(pieces)):
         line, last = "", None
         for piece in pieces_of_line:
-            # At a slant the places are less exact, so nothing is joined.
-            if last and not (straight and _belong_together(last, piece)):
+            if last and not _belong_together(last, piece):
                 far = piece.start - last.end > piece.height
                 column = int((piece.start - start) // letter) if far and letter > 0 else 0
                 spaced = line[-1:].isspace() or piece.text[0].isspace()
@@ -186,8 +266,7 @@ def _arrange(pieces: list[_Placed], straight: bool) -> str:
 
 def arrange(pieces: list[Piece]) -> str:
     """Each direction by itself, because rows that run up the page are not rows of the page."""
-    texts = (_arrange(one.pieces, one.straight) for one in _directions(pieces))
-    return "\n".join(filter(None, texts))
+    return "\n".join(filter(None, map(_arrange, _directions(pieces))))
 
 
 def _letters(text: str) -> Counter:

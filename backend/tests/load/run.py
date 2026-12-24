@@ -12,11 +12,13 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
+from sqlalchemy import create_engine, text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -42,8 +44,12 @@ def start_api(port: int, log) -> subprocess.Popen:
     environment = os.environ | {
         "DATABASE_URL": config.DATABASE_URL,
         "CORS_ORIGINS": "http://web.test",
+        # The normal limit would end the questions after a few minutes.
+        "QUESTIONS_PER_HOUR": "100000",
+        "SAMPLE_CHAT_SECONDS": str(config.WORD_SECONDS),
     }
-    command = [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory"]
+    # The real API, with a stand-in for the assistant's model.
+    command = [sys.executable, "-m", "uvicorn", "tests.ai.sample_api:create_app", "--factory"]
     command += ["--host", config.HOST, "--port", str(port), "--workers", str(config.API_WORKERS)]
     # Its own process group, so its workers can be stopped with it.
     return subprocess.Popen(
@@ -84,12 +90,26 @@ def warm_up(url: str) -> None:
 
 def run_load_test(url: str) -> int:
     # The run time includes starting the users; statistics are reset once all have started.
-    seconds = config.SECONDS + config.USERS // config.SPAWN_RATE
+    users = config.USERS + config.ANSWERS
+    seconds = config.SECONDS + users // config.SPAWN_RATE
     command = [sys.executable, "-m", "locust", "-f", str(HERE / "locustfile.py"), "--headless"]
-    command += ["--users", str(config.USERS), "--spawn-rate", str(config.SPAWN_RATE)]
+    command += ["--users", str(users), "--spawn-rate", str(config.SPAWN_RATE)]
     command += ["--run-time", f"{seconds}s", "--reset-stats", "--only-summary", "--host", url]
     # run() kills the child if this script is interrupted while waiting.
     return subprocess.run(command, cwd=config.BACKEND).returncode
+
+
+def count_connections(ended: threading.Event, counts: list[int]) -> None:
+    """Counts the database connections of the API once a second."""
+    engine = create_engine(config.DATABASE_URL)
+    others = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+    )
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        while not ended.wait(1):
+            counts.append(connection.scalar(others))
+    engine.dispose()
 
 
 def end_group(pid: int) -> None:
@@ -126,7 +146,14 @@ def main() -> int:
         wait_until_ready(api, url)
         warm_up(url)
         print(f"Running for {config.SECONDS} seconds with {config.USERS} users...", flush=True)
-        return run_load_test(url)
+        ended, counts = threading.Event(), [0]
+        counter = threading.Thread(target=count_connections, args=(ended, counts), daemon=True)
+        counter.start()
+        result = run_load_test(url)
+        ended.set()
+        counter.join(timeout=5)
+        print(f"At most {max(counts)} database connections open.")
+        return result
     finally:
         if api:
             stop(api)

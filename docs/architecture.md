@@ -183,8 +183,8 @@ is shared over the categories in proportion to their lines, and the parts add up
 ### What is verified
 
 `verified: true` means that the quoted words are on a page (starting and ending outside any number) and that they
-say the value: the amount, the date with day, month (English or German) and year, the currency, or the name. A
-currency needs its code, or a sign or name that belongs to one currency; a bare `$` or "dollars" does not count.
+say the value: the amount, the date with day, month (English or German) and year, the currency, or the name. The
+currency follows the rules in the next section.
 "Tax included" needs a word for included right beside a word for tax, with no word against it and no exception. A
 number with no sure meaning, such as `12 500`, `1.234` or `1.45 lakh`, never verifies anything. Quoted terms that
 are not in the document are dropped.
@@ -195,9 +195,15 @@ planner has checked it.
 
 ### Currency, repeats and two editors
 
-- Nothing is converted. A quote in another currency than the workspace's, or whose currency was read but is
-  unclear, can be saved and compared, but not chosen, and it gets no difference from past events. A quote that
-  names no currency is taken to be in the workspace's.
+- Nothing is converted. A quote in another currency than the workspace's, or in an unclear one, can be saved and
+  compared, but not chosen, and it gets no difference from past events.
+- The marks beside the amounts decide the currency, found by code (`quote_currency.py`). One clear mark, such as `USD` or
+  `₹`, wins. Signs that several countries use (`$`, `¥`, `Rs`) take the currency the model names, or else the workspace's if it
+  uses that sign.
+- The planner is asked when the marks and the model disagree, when the model's answer cannot be read, or when several
+  marks do not fit together and the line of the total does not settle it.
+- A quote where neither the text nor the model names a currency is taken to be in the workspace's. So is one with a sign
+  the app does not know, such as `Kč` or `บาท`, when the model names none.
 - `request_id`, made by the browser, is unique per workspace: sending a new quote twice saves it
   once.
 - `version` goes up on every change, under the event's lock. A change made to an older version is
@@ -213,6 +219,32 @@ Ctrl+C or SIGTERM lets the running jobs finish, however often it is sent; the wo
 limit of its own. The PDF reader is outside the worker's process group, so these do not reach it.
 A reader that is stopped from outside does not blame the file: it is read again. Every 15 seconds
 each worker requeues the jobs of workers that have been silent for 30.
+
+## Search
+
+1. Saving the pages of a document also adds a job that cuts them into passages and embeds them. It runs
+   after the reading jobs, and leaves a document alone that is already done.
+2. A question is compared by meaning (vectors) and by words. Each hit must reach the minimum of its own search
+   (`app/services/search.py`), then the two orders are merged.
+3. Every query filters on the workspace and the event. Vectors of different models are never compared.
+4. No database session is open while text is embedded.
+
+## Assistant
+
+1. The question is stored as a run. Limits per event, workspace and hour are counted in Postgres, under a lock on
+   the workspace. Each API process also writes only `ANSWERS_AT_ONCE` answers at a time.
+2. A graph (`app/ai/assistant_graph.py`) asks the model and runs its tools, at most six rounds, then asks once more
+   without tools. The tools are an MCP server made for each question and tied to its event (`app/mcp_server/`).
+3. No database connection is held while the model works. The answer is written by a task of its own
+   (`app/core/answer_stream.py`), so a closed tab or a stopping server ends the model request and still saves the
+   run as `stopped`.
+4. `[1]` marks become sources only for passages the model was given in this answer. If every search was empty and
+   no other tool was used, the answer is always "Your documents do not say."
+5. After a suggestion the graph is saved and pauses. The stored suggestion decides, not the graph: approving works
+   without the model, and also when the graph cannot go on.
+6. The worker cleans up at its start and every hour: old suggestions, runs of a stopped server, saved graphs.
+
+LangSmith tracing is always off, and logs hold neither questions nor answers.
 
 ## Workspace isolation
 
@@ -273,5 +305,5 @@ Sign-up has the queue limit but no hourly limit.
 | The model is named in the settings | It can be replaced without changing code |
 | Login tokens looked up in Postgres | Signing out works at once, and there is no signing key to guard |
 
-Planned work (document search, the assistant) is described in the
+The plans behind this are in the
 [design](superpowers/specs/2026-12-24-event-planner-design.md).

@@ -37,7 +37,7 @@ Allowed values: `event_type` is `wedding`, `corporate`, `birthday` or `other`. A
 | 400 | `invalid_cursor`, `wrong_credentials` | Damaged page cursor; email and password do not match |
 | 401 | `invalid_login` | Token missing, expired or not valid |
 | 404 | `workspace_required` | Create a workspace first |
-| 404 | `event_not_found`, `task_not_found`, `client_quote_not_found`, `document_not_found`, `vendor_quote_not_found` | No such row in your workspace |
+| 404 | `event_not_found`, `task_not_found`, `client_quote_not_found`, `document_not_found`, `vendor_quote_not_found`, `proposal_not_found` | No such row in your workspace |
 | 404, 405 | `file_missing`, `not_found`, `method_not_allowed` | A document's stored file is gone; no such path or method |
 | 409 | `email_taken`, `workspace_exists` | Already there |
 | 409 | `event_closed` | The event is completed or cancelled |
@@ -46,6 +46,7 @@ Allowed values: `event_type` is `wedding`, `corporate`, `birthday` or `other`. A
 | 409 | `price_changed`, `price_incomplete`, `price_too_large`, `price_unavailable` | The price cannot be saved |
 | 409 | `quote_not_confirmed`, `currency_differs` | A chosen quote must be confirmed and in the workspace's currency, clearly so |
 | 409 | `quote_changed` | The `version` sent is not the stored one |
+| 409 | `proposal_decided`, `proposal_expired` | The suggestion was already approved or rejected; it is older than 7 days |
 | 409 | `document_has_quote` | `details` is `[{"quote_id": "..."}]` |
 | 409 | `document_not_failed` | Only a failed document can be tried again |
 | 409 | `too_many_documents`, `too_many_quotes` | 200 documents and 100 vendor quotes per event |
@@ -226,13 +227,53 @@ the document until `status` is `ready` or `failed` (it goes through `queued` and
 {"id": "e82c3379-...", "event_id": "5a3f441d-...", "kind": "quote", "filename": "marigold.pdf", "content_type": "application/pdf", "size": 2538, "status": "ready", "failure": null, "page_count": 2, "unread_pages": [2], "created_at": "2026-12-24T16:27:36Z", "quote_id": "6017bf8b-..."}
 ```
 
-- `unread_pages` are pages that are pictures with little or no text. What they say was not read.
+- `unread_pages` are pages that are pictures with little or no text. What they say was not read. Text that was
+  found on such a page is used if it holds an amount.
 - Uploading the same file again returns the earlier document. A failed one is queued again.
 - A refused file still counts towards the hourly limit.
 - `failure` is `{"code", "message"}`, also on a `queued` document waiting because the AI service is busy. Codes:
   `empty`, `unsupported_type`, `old_encoding`, `too_large`, `too_many_pages`, `too_much_text`, `too_slow`,
   `too_complex`, `encrypted`, `damaged`, `image_only`, `ai_busy`, `ai_not_set_up`, `ai_refused`, `ai_unreadable`,
   `ai_too_long`, `file_missing`, `interrupted`.
+
+## Search
+
+`GET /events/{id}/search?q=` (2 to 300 characters) finds at most six passages in the documents of one event, the best
+first. The list is empty when nothing fits well enough.
+
+```jsonc
+{"passages": [{"document_id": "e82c3379-...", "filename": "contract.pdf", "page": 2, "heading": "Payment", "quote": "A deposit of 1,45,000 is due on signing."}]}
+```
+
+- `quote` is the passage as it stands in the document, and `heading` the heading above it, or `null`.
+- The question may be in another language than the document. Without the [embedding model](setup.md) only words are
+  compared.
+- A document can be searched shortly after its text was read, also when the AI could not make a quote of it.
+
+## Assistant
+
+| Endpoint | Does |
+|---|---|
+| `GET /events/{id}/assistant` | `ready` (false without an AI key), the number of searchable `documents`, and the latest 30 `runs`, oldest first |
+| `POST /events/{id}/assistant/questions` | `{"question", "request_id"}`: 1 to 1000 characters, and a uuid made by the client. Answers with an event stream |
+| `POST /proposals/{id}/approve` | `{"content", "quote_version"}`: makes the change exactly as sent. `quote_version` is null except for a quote |
+| `POST /proposals/{id}/reject` | Discards the suggestion |
+
+```text
+event: started   data: {"run_id"}
+event: step      data: {"tool", "documents"}   a tool is used; drop the text shown so far
+event: text      data: {"text"}                the next piece of the answer
+event: done      data: {"run"}                 the stored run, also when it waits for a decision
+event: failed    data: {"run"}                 with run.failure: {"code", "message"}
+```
+
+- A comment line is sent at least every 15 seconds. Closing the connection ends the work.
+- Refused before the stream: 409 `ai_not_set_up`, `question_running` (one per event, two per workspace),
+  `question_repeated` (the `request_id` is known), `event_closed`; 429 `hourly_limit`; 503 `ai_busy` when the
+  process already writes `ANSWERS_AT_ONCE` answers, which does not count towards the hour.
+- `failure` codes: `ai_busy`, `ai_refused`, `ai_unreadable`, `stopped`. The next question removes failed runs that
+  have no suggestions.
+- Deciding: 409 `proposal_decided`, `proposal_expired` (after 7 days), `quote_changed`, `event_closed`.
 
 ## Vendor quotes
 
@@ -256,7 +297,7 @@ the document until `status` is `ready` or `failed` (it goes through `queued` and
   after the event was closed. The first body wins. Ids are per workspace.
 - `document_id` (optional, `POST` only): type in a quote beside a document that could not be read.
 - `currency`: three capital letters. Empty or `null` means the workspace's. A `PUT` that leaves it out keeps the
-  stored one. Nothing is converted. A document may name a currency unclearly (a bare `$`): the quote then has an
+  stored one. Nothing is converted. A document may name a currency unclearly (a bare `$` in an INR workspace): the quote then has an
   `other_currency` warning and cannot be chosen until a `PUT` sends `currency`. Its own `currency` shows the
   workspace's meanwhile, and the comparison shows `null`.
 - `version` goes up with every `PUT`, not when choosing. Send it back on `PUT` to get 409 `quote_changed` instead of
@@ -296,3 +337,36 @@ over all its categories.
 median of past events, `null` without any or for another currency. `paid_twice` names services that more than one
 chosen vendor is paid for; `may_overlap` is the softer warning when another chosen vendor has an `other` line.
 `drafts` counts quotes left out as unchecked.
+
+## Proposals
+
+A proposal is a change the assistant suggests. Nothing happens until you approve it.
+
+| Endpoint | Does |
+|---|---|
+| `POST /proposals/{id}/approve` | Make the change, with the `content` you send |
+| `POST /proposals/{id}/reject` | Turn it down. No body |
+
+| `kind` | `content` | Approving |
+|---|---|---|
+| `add_task` | `title`, `due_date` (or `null`) | Adds the task, in the event's stage |
+| `message_draft` | `recipient`, `body` (1 to 4000 characters) | Keeps the draft. Nothing is sent |
+| `select_quote` | `quote_id`, `vendor_name`, `total`, `currency`, `paid_twice` | Chooses the vendor quote for the price |
+
+```jsonc
+// body of approve. "quote_version" is only for select_quote
+{"content": {"title": "Book the mehendi artist", "due_date": "2027-02-01"}, "quote_version": null}
+// reply of both
+{"id": "5d0c1a7e-...", "kind": "add_task", "content": {"title": "Book the mehendi artist", "due_date": "2027-02-01"}, "quote_version": null, "status": "approved", "expires_at": "2026-12-31T16:27:25Z"}
+```
+
+- `status` is `pending`, `approved`, `rejected` or `expired`. A proposal expires after 7 days.
+- Send all fields of `content`. A task and a message may be edited first. A quote may not: send `content` and
+  `quote_version` as you got them, or get 409 `quote_changed`. Only `paid_twice` may differ, as it is worked out again
+  on each read.
+- `quote_changed` also comes when the quote was edited since. Choosing it can fail as in [Vendor
+  quotes](#vendor-quotes): `quote_not_confirmed`, `currency_differs`, `vendor_quote_not_found`.
+- Approving the same content again, or rejecting again, returns the same reply and changes nothing. Any other second
+  decision gets 409 `proposal_decided`, and one that comes too late 409 `proposal_expired`.
+- A closed event refuses approving (409 `event_closed`), not rejecting.
+- `content` of another kind gets 422 `validation_error`.

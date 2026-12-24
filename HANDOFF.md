@@ -1,6 +1,6 @@
 # Handoff: Event Planner Copilot
 
-State on 24 December 2026, when work moved to another computer. All agents were stopped with no edit half finished.
+State on 24 December 2026, late evening. Phases 1 to 3 are built and reviewed; Phase 4 is next.
 
 To continue, open this folder in Claude Code and send:
 
@@ -9,8 +9,8 @@ To continue, open this folder in Claude Code and send:
 ## What this is
 
 A SaaS for event planners: build a price from vendor costs and similar past events, produce a printable client quote, and
-follow an event to completion. Vendor quotes are read with AI and compared. Coming next: contract search with sources, and an assistant
-that asks for approval before changing anything.
+follow an event to completion. Vendor quotes are read with AI and compared. Coming next (Phase 4): contract search with
+sources, and an assistant that asks for approval before changing anything.
 
 Stack: Python 3.12, FastAPI, SQLAlchemy, Postgres; Next.js 16, React 19, Tailwind 4; LangChain, LangGraph, MCP; login built
 into the API; Gemini free tier. Everything must be free to use.
@@ -19,7 +19,7 @@ into the API; Gemini free tier. Everything must be free to use.
 
 - Go through all phases without stopping. Send a short note when each phase is complete. The owner reviews at the end,
   after a final check of the whole project.
-- Use several subagents in parallel. Two agents must not edit the same files. On an 8 GB machine, seven was the limit.
+- Two agents at a time, never on the same files (asked for on 24 December).
 - The owner manages git. Claude does not commit, push or create repositories.
 - Simple, clean, commented code. No file over 300 lines. Tests for everything.
 - No hard-coded URLs, keys or model names; use env files. Handle CORS.
@@ -32,57 +32,26 @@ into the API; Gemini free tier. Everything must be free to use.
 
 | Phase | State |
 |---|---|
-| 1. Backend and pricing | Complete, except that the fixes were not compared with their report (see below) |
-| 2. Web app | Complete, except that the old list of review fixes could not be checked (see below) |
-| 3. Vendor quotes with AI | Complete, but never tried with a real Gemini key |
-| 4. Search, MCP and assistant | Plan is a draft. No code |
+| 1. Backend and pricing | Complete, reviewed |
+| 2. Web app | Complete, reviewed |
+| 3. Vendor quotes with AI | Complete, reviewed. Never tried with a real Gemini key |
+| 4. Search, MCP and assistant | Being built. State: `.superpowers/sdd/phase-4/progress.md` |
 | 5. Load test, sample data, docs, final check | Not planned or started |
 
-The work continued on Windows with Postgres 18. Done there:
-
-- The API, its tests, the load test and the demo run on Windows (`app/core/event_loop.py`).
-- The PDF reader works on Windows. It refused every rotated page as damaged; that is fixed.
-- The Phase 1 docs and the web app's API types match the API. The load test meets its targets.
-- `price_changed`, `past_event_in_use`, `event_not_finished` and `skipped` were tried against the
-  running demo's API, not by clicking through the web app.
-- PUT `/past-events/{id}` resetting `needed_categories` was read again and kept: it is the same rule
-  as when a past event is added.
-
-- Supabase was replaced, at the owner's request, by accounts in the app's own database. Password
-  reset is a command (`scripts/set_password.py`), as no email is sent. Notes and plans that mention
-  Supabase login or F1 are out of date; Phase 3 file storage should use the local folder.
-- Phase 2: Tasks 3 and 4b were reviewed. One fault was found and fixed: an import whose answer was
-  lost claimed that nothing was saved. Browser tests at 1440 and 390 wide pass, axe finds nothing on
-  any screen, and the screens match `design/` apart from the parts of later phases.
-- The mockup of the client quote describes each service. The app has no field for that yet; the
-  owner has been asked.
-- Phase 3: choosing a vendor saves at once and the bar below shows the event's new price, instead of
-  the mockup's "Use Green Fork Kitchen" button, because several vendors can be chosen.
-- Without settings the web app opens as a preview instead of showing an error.
-
-**Missing:** `.superpowers/` was not copied to the new computer. It holds the list of 13 web fixes,
-the review reports and the design notes for Phases 3 and 4. Copy it from the handoff zip.
-
-Nothing has been tried with a real Gemini key. Add one to `backend/.env` and run
-`uv run python -m evals.quotes.run` in `backend/`.
+- Accounts are in the app's own database. Supabase is no longer used; notes that mention it are out of date.
+- Files are stored in a local folder (`STORAGE_FOLDER`).
+- Postgres 15 or newer is required. Phase 4 needs Postgres 18 with pgvector.
+- After an update, run `uv run alembic upgrade head`. Quotes read before 24 December, 22:45 should be read again, because the
+  currency rules changed.
+- Nothing has been tried with a real Gemini key. Add one to `backend/.env` and run `uv run python -m evals.quotes.run`
+  in `backend/`.
 
 ## Next steps
 
-**Phase 1**
-1. When `.superpowers/` is back, compare the fixes with `phase-review-fixes.md` and its report.
-
-**Phase 2**
-1. When `.superpowers/` is back, go through `web-fix-round.md`. Some items may already be fixed.
-
-**Phase 3**
-1. Run the evaluation with a real key, and adjust `app/ai/prompts.py` if it finds mistakes.
-
-**Phase 4**
-1. Finish the draft plan: interfaces, steps, constraints and the items marked OPEN.
-2. Use Postgres 18 with pgvector. Homebrew's pgvector does not support Postgres 14.
-3. Build passage splitting and result ranking first; both designs are in the report.
-
-**Phase 5**: write the plan, then the full load test, sample data, docs and the final check.
+1. **Phase 4:** follow `docs/superpowers/plans/2026-12-24-search-and-assistant.md`, Tasks 1 to 10 in order, each with a review.
+   Read `.superpowers/sdd/phase-4/progress.md` first.
+2. **Phase 5:** write the plan, then the full load test, sample data, docs and the final check.
+3. **Final check** of the whole project, with the list at the end of this file.
 
 ## Where things are
 
@@ -93,15 +62,15 @@ Nothing has been tried with a real Gemini key. Add one to `backend/.env` and run
 | `design/` | Mockups and design direction |
 | `.superpowers/sdd/2026-12-24-backend-foundation-and-pricing/` | Phase 1 log, rules, reports, `phase-review-fixes.md` and its report |
 | `.superpowers/sdd/phase-2/` | Phase 2 log, rules, reports, `web-fix-round.md`, `demo-stack.md` |
-| `.superpowers/sdd/phase-3/`, `phase-4/` | Rules, research and design notes |
+| `.superpowers/sdd/phase-3/`, `phase-4/` | Logs, rules (`resume-rules.md`), reviews and reports |
 
 `.superpowers/` is a hidden folder and is ignored by git. It is in the handoff zip but not in a clone. Decisions are the
 lines starting with "Ruling" in each `progress.md`. Some notes mention paths on the old computer; ignore those.
 
 ## Set up the new computer
 
-Install Node 24, [uv](https://docs.astral.sh/uv/) and Postgres 18 with pgvector. Development so far used Postgres 14, so
-run the full tests once after the change. Avoid a folder name that ends in a space, as the old one did.
+Install Node 24, [uv](https://docs.astral.sh/uv/) and Postgres 18 with pgvector. Avoid
+a folder name that ends in a space.
 
 ```sh
 createdb event_planner
@@ -128,11 +97,33 @@ Reading vendor quotes needs a Gemini key and the worker (`docs/setup.md`). Put k
 
 ## Tell the owner at the final review
 
+**Before going online**
+- There is no "forgot password" email. Creating accounts has no hourly limit and shows whether an address has one.
+- Large attacks need protection in front of the app. During one, an owner on a new network can be locked out.
+- Behind a proxy, uvicorn needs `--forwarded-allow-ips`. Inline scripts are still allowed by the content security policy.
+- Google may use what is sent to the free Gemini tier, so use sample data only.
+
+**Prices**
+- A quote in another currency can be saved but not chosen until its currency is changed.
+- If neither the quote nor the AI names a currency, the quote counts as the workspace's. The same happens with a shared sign ("Rs"
+  from Colombo) or an unlisted one (Kč, 円, บาท) when the AI is silent or wrong. The form shows the currency before confirming.
+- Some tax phrases for only part of a price ("GST included with food") can pass as "tax included".
 - With a visible planning fee, a client can work out the total vendor cost.
-- Inline scripts are still allowed by the content security policy. Revisit before going online.
-- There is no "forgot password" email, and creating accounts is not limited. Settle both before
-  going online.
-- Google may use data sent to the free Gemini tier, so use sample data only.
-- The price page can overwrite a change made elsewhere in the moment between its check and its save.
-  If one vendor quote is edited in two tabs, the last save wins.
 - The suggested "charged" amount for a finished event includes tax.
+- The price page can overwrite a change made elsewhere in the moment between its check and its save.
+
+**Reading PDFs**
+- Table rows can break when words are tilted by more than 2 degrees. Futura and Optima can split a number; it is then flagged.
+- A very dense 100-page file takes about 14 of the 20 seconds allowed.
+
+**Quote screens**
+- Signing out while a quote is saving loses the draft if that save fails.
+- A failed save shows only when the form is opened again.
+- After a lost reply, typing a different quote over the returned one changes the saved one.
+
+**Other**
+- Workspaces made under the old Supabase login can't be reached by new accounts.
+- 12 test cases were changed to the new currency rule with the owner's approval (24 December).
+- One test run used the test database address in `backend/.env` by mistake. Its name must end in `_test`, so app data was safe.
+- Phase 4 adds a small Documents screen that has no mockup.
+- Not tested: a real Gemini key, a real scanned PDF, Safari, Firefox, a screen reader, and Windows or Linux after the last fixes.

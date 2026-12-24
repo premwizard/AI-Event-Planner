@@ -37,13 +37,13 @@ MESSAGES = {
     "unsupported_type": "Upload a PDF or a plain text file.",
     "old_encoding": "This text file is in an older format. Copy its text and paste it instead.",
     "too_large": "This file is too large. The limit is 10 MB.",
-    "too_many_pages": "This PDF has too many pages. Upload only the pages with the quote.",
-    "too_much_text": "There is too much text here. Keep only the part with the quote.",
+    "too_many_pages": "This PDF has too many pages. Upload only the pages you need.",
+    "too_much_text": "There is too much text here. Keep only the part you need.",
     "too_slow": "This PDF took too long to read. Copy its text and paste it instead.",
     "too_complex": "This PDF is too heavy to read. Copy its text and paste it instead.",
     "encrypted": "This PDF is locked with a password. Upload a copy without one.",
     "damaged": "This PDF is damaged and cannot be read. Ask for it to be sent again.",
-    "image_only": "This PDF is a picture of a page, so copy the quote and paste the text.",
+    "image_only": "This PDF is a picture of a page. Copy what it says and paste it as text.",
 }
 
 

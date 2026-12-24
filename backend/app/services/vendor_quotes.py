@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.core.pagination import decode_cursor, encode_cursor, read_page
 from app.jobs.queue import enqueue_file_deletion
 from app.models.document import Document
-from app.models.enums import DocumentKind, DocumentStatus, QuoteStatus, Service
+from app.models.enums import DocumentKind, DocumentStatus, QuoteStatus
 from app.models.vendor_quote import VendorQuote, VendorQuoteItem
 from app.models.workspace import Workspace
 from app.schemas.fields import utc_today
@@ -20,7 +20,7 @@ from app.schemas.vendor_quote import (
     VendorQuoteIn,
     VendorQuoteItemIn,
 )
-from app.services.chosen_quotes import Overlap, find_overlap
+from app.services.chosen_quotes import Overlap, overlap_of
 from app.services.documents import lock_document
 from app.services.events import get_event
 from app.services.price_builder import selected_quotes
@@ -46,6 +46,11 @@ FIELDS = (
 
 def problems_of(quote: VendorQuote, workspace: Workspace) -> list[QuoteProblem]:
     return check_quote(quote, utc_today(), workspace.currency)
+
+
+def quote_changed() -> AppError:
+    message = "This quote was changed somewhere else. Load it again before you change it"
+    return AppError(409, "quote_changed", message)
 
 
 async def list_quotes(
@@ -218,9 +223,7 @@ async def update_quote(
     session: AsyncSession, workspace: Workspace, quote_id: uuid.UUID, data: VendorQuoteIn
 ) -> VendorQuote:
     quote = await _open_quote(session, workspace.id, quote_id)
-    if data.version is not None and data.version != quote.version:
-        message = "This quote was changed somewhere else. Load it again before you change it"
-        raise AppError(409, "quote_changed", message)
+    _check_version(quote, data.version)
     # No half-changed quote is ever sent to the database while it is being checked.
     with session.no_autoflush:
         _change(quote, data, workspace)
@@ -229,33 +232,44 @@ async def update_quote(
     return quote
 
 
+def check_choice(quote: VendorQuote, workspace: Workspace) -> None:
+    """Only checked amounts in the workspace's own currency may enter the price."""
+    if quote.status != QuoteStatus.CONFIRMED:
+        raise AppError(409, "quote_not_confirmed", "Check and confirm this quote first")
+    _check_currency(quote, workspace)
+
+
+def _check_version(quote: VendorQuote, version: int | None) -> None:
+    """Older callers send no version, and are not checked."""
+    if version is not None and version != quote.version:
+        raise quote_changed()
+
+
+async def choose_quote(
+    session: AsyncSession,
+    workspace: Workspace,
+    quote_id: uuid.UUID,
+    selected: bool,
+    version: int | None = None,
+) -> tuple[VendorQuote, Overlap]:
+    """Leaves the commit to the caller, who may have more to save with it."""
+    quote = await _open_quote(session, workspace.id, quote_id)
+    _check_version(quote, version)
+    if selected:
+        check_choice(quote, workspace)
+    quote.selected = selected
+    # Sends the choice to the database first, so that this quote is among them.
+    chosen = await selected_quotes(session, workspace.id, quote.event_id)
+    return quote, overlap_of(quote, chosen)
+
+
 async def select_quote(
     session: AsyncSession, workspace: Workspace, quote_id: uuid.UUID, selected: bool
 ) -> tuple[VendorQuote, Overlap]:
     """Choosing changes the event's live price. Saved client quotes stay as they were."""
-    quote = await _open_quote(session, workspace.id, quote_id)
-    if selected and quote.status != QuoteStatus.CONFIRMED:
-        raise AppError(409, "quote_not_confirmed", "Check and confirm this quote first")
-    if selected:
-        _check_currency(quote, workspace)
-    quote.selected = selected
-    # Sends the choice to the database first, so that this quote is among them.
-    chosen = await selected_quotes(session, workspace.id, quote.event_id)
-    overlap = _overlap_of(quote, chosen)
+    quote, overlap = await choose_quote(session, workspace, quote_id, selected)
     await session.commit()
     return quote, overlap
-
-
-def _overlap_of(quote: VendorQuote, chosen: list[VendorQuote]) -> Overlap:
-    """The comparison's warnings for every category of this quote, in one list each."""
-    categories = {item.category for item in quote.items}
-    found = [find_overlap(chosen, category) for category in categories]
-    twice = {service for overlap in found for service in overlap.paid_twice}
-    maybe = {service for overlap in found for service in overlap.may_overlap}
-    return Overlap(
-        paid_twice=[service for service in Service if service in twice],
-        may_overlap=[service for service in Service if service in maybe],
-    )
 
 
 async def delete_quote(session: AsyncSession, workspace_id: uuid.UUID, quote_id: uuid.UUID) -> None:

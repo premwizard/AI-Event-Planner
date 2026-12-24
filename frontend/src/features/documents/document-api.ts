@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api-error";
 import { downloadFile } from "@/lib/api-file";
 
 export type DocumentRecord = Schemas["DocumentOut"];
+export type DocumentKind = DocumentRecord["kind"];
 export type DocumentPage = Schemas["DocumentPageOut"];
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -22,10 +23,29 @@ export const documentKeys = {
 
 export const documentPath = (eventId: string, documentId: string) =>
   `${eventPath(eventId)}/documents/${documentId}`;
+export const documentsPath = (eventId: string) => `${eventPath(eventId)}/documents`;
+export const documentTextPath = (eventId: string, documentId: string) =>
+  `${documentPath(eventId, documentId)}/text`;
 const documentUrl = (id: string) => `/documents/${encodeURIComponent(id)}`;
 
 export function isBeingRead(document: DocumentRecord): boolean {
   return document.status === "queued" || document.status === "reading";
+}
+
+/** Where a file that has not been read stands, in a few words. */
+export function readingState(document: DocumentRecord): string {
+  if (!isBeingRead(document)) return "Not read";
+  return document.failure ? "Waiting for the AI service" : "Being read";
+}
+
+/** Reading the same file again cannot help these. */
+const FILE_FAULTS = [
+  "empty", "unsupported_type", "old_encoding", "too_large", "too_many_pages", "too_much_text", "too_slow",
+  "too_complex", "encrypted", "damaged", "image_only", "ai_too_long", "file_missing",
+];
+
+export function canReadAgain(document: DocumentRecord): boolean {
+  return document.status === "failed" && !FILE_FAULTS.includes(document.failure?.code ?? "");
 }
 
 /** True when the document was removed, here or by someone else. */
@@ -83,15 +103,28 @@ export function useDocument(id: string) {
   });
 }
 
+type DocumentList = Schemas["Page_DocumentOut_"];
+
+/** Every page: an event can have more files than fit in one reply. */
+async function fetchDocuments(eventId: string, signal: AbortSignal): Promise<DocumentList> {
+  const items: DocumentRecord[] = [];
+  let cursor: string | null = null;
+  do {
+    const next: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    const path = `/events/${encodeURIComponent(eventId)}/documents?limit=100${next}`;
+    const page: DocumentList = await apiFetch<DocumentList>(path, { signal });
+    items.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return { items, next_cursor: null };
+}
+
 export function useDocuments(eventId: string) {
   const lookAgain = useLookAgain();
   return useQuery({
     queryKey: documentKeys.ofEvent(eventId),
     queryFn: async ({ signal, client }) => {
-      const page = await apiFetch<Schemas["Page_DocumentOut_"]>(
-        `/events/${encodeURIComponent(eventId)}/documents?limit=100`,
-        { signal },
-      );
+      const page = await fetchDocuments(eventId, signal);
       refreshLists(client, page.items);
       return page;
     },
@@ -110,12 +143,26 @@ export function useDocumentPages(id: string | null, ready: boolean) {
   });
 }
 
-export function useAddDocument(eventId: string) {
+/** Puts the document in the event's list at once: in its place, or first when it is new. */
+function showInList(client: QueryClient, document: DocumentRecord) {
+  const queryKey = documentKeys.ofEvent(document.event_id);
+  client.setQueryData<DocumentList>(queryKey, (old) => {
+    if (!old) return old;
+    const known = old.items.some((one) => one.id === document.id);
+    const items = known
+      ? old.items.map((one) => (one.id === document.id ? document : one))
+      : [document, ...old.items];
+    return { ...old, items };
+  });
+  void client.invalidateQueries({ queryKey });
+}
+
+export function useAddDocument(eventId: string, kind: DocumentKind = "quote") {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (file: File) => {
       const body = new FormData();
-      body.append("kind", "quote");
+      body.append("kind", kind);
       body.append("file", file);
       return apiFetch<DocumentRecord>(`/events/${encodeURIComponent(eventId)}/documents`, {
         method: "POST",
@@ -125,7 +172,7 @@ export function useAddDocument(eventId: string) {
     },
     onSuccess: (document) => {
       client.setQueryData(documentKeys.one(document.id), document);
-      void client.invalidateQueries({ queryKey: documentKeys.ofEvent(eventId) });
+      showInList(client, document);
       // A failed document is read again when its file is sent again.
       void client.invalidateQueries({ queryKey: documentKeys.pages(document.id), refetchType: "none" });
     },
@@ -138,6 +185,7 @@ export function useRetryDocument(id: string) {
     mutationFn: () => apiFetch<DocumentRecord>(`${documentUrl(id)}/retry`, { method: "POST" }),
     onSuccess: (document) => {
       client.setQueryData(documentKeys.one(id), document);
+      showInList(client, document);
       // The first try may have stopped before its text was stored.
       void client.invalidateQueries({ queryKey: documentKeys.pages(id), refetchType: "none" });
     },
@@ -153,6 +201,21 @@ export function useDeleteDocument(id: string) {
       void client.invalidateQueries({ queryKey: eventKeys.all, refetchType: "none" });
     },
   });
+}
+
+/** Takes a removed document off the event's list, before the list has loaded again. */
+export function useTakeOffList() {
+  const client = useQueryClient();
+  return async ({ id, event_id: eventId }: DocumentRecord) => {
+    const queryKey = documentKeys.ofEvent(eventId);
+    // An answer that is still on its way could bring it back.
+    await client.cancelQueries({ queryKey });
+    client.setQueryData<DocumentList>(
+      queryKey,
+      (old) => old && { ...old, items: old.items.filter((one) => one.id !== id) },
+    );
+    void client.invalidateQueries({ queryKey });
+  };
 }
 
 export function useDownload(document: Pick<DocumentRecord, "id" | "filename">) {
@@ -173,6 +236,6 @@ export function fileProblem(file: File): string | null {
   return null;
 }
 
-export function pastedFile(text: string): File {
-  return new File([text], "Pasted text.txt", { type: "text/plain" });
+export function pastedFile(text: string, name = "Pasted text"): File {
+  return new File([text], `${name}.txt`, { type: "text/plain" });
 }

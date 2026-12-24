@@ -45,6 +45,15 @@ def test_a_mark_may_be_moved_under_the_digit_before_it(mark):
     assert read(data).split() == [f"5{mark}887{mark}939"]
 
 
+def test_numbers_beside_larger_text_stay_whole():
+    # The large text stands between two small rows, which therefore end up on one line.
+    small = "/F1 6 Tf 1 0 0 1 {} {} Tm ({}) Tj "
+    pieces = [(50, 700, "5"), (53.3, 700, ",887"), (51, 694, "12"), (57.7, 694, ",400")]
+    row = "".join(small.format(*piece) for piece in pieces)
+    text = read(content_pdf(f"BT {row} /F1 14 Tf 1 0 0 1 200 696 Tm (Total) Tj ET"))
+    assert sorted(text.split()) == ["12,400", "5,887", "Total"]
+
+
 def test_overlapping_digits_are_not_joined():
     data = content_pdf("BT /F1 12 Tf 50 700 Td [(45000) 139 (12000)] TJ ET")
     assert read(data).split() == ["45000", "12000"]
@@ -174,16 +183,33 @@ def test_a_logo_beside_a_short_quote_is_not_an_unread_page():
 
 
 STAMP = [(50, 20, "Scanned 24.12.2026 at 10:33, page 1 of 3, call +91 98765 43210")]
+NO_AMOUNTS = ["24/12/2026", "24-12-26", "Page 2/3 - all", "TOP 10", "10 all pages", "2 try again"]
+NO_AMOUNTS += ["+91-22-2345 6789", "Page 3/-/A", "Form 12 Eurostar"]
 
 
-@pytest.mark.parametrize("pieces", [(), FOOTER, STAMP])
+@pytest.mark.parametrize(
+    "pieces", [(), FOOTER, STAMP, *([(50, 20, words)] for words in NO_AMOUNTS)]
+)
 def test_a_scan_is_refused_even_with_a_typed_footer(pieces):
     with pytest.raises(DocumentError) as caught:
         unread((pieces,), (pieces,))
     assert caught.value.code == "image_only"
 
 
-@pytest.mark.parametrize("amount", ["2,70,000", "45000", "45 000", "450.00", "1.234,50", "$45"])
+AMOUNTS = ["2,70,000", "45000", "45 000", "450.00", "1.234,50", "$45"]
+AMOUNTS += [
+    "2,70,000/-",
+    "45,000/-",
+    "450/-",
+    "450 EUR",
+    "450 \u20ac",
+    "450\u20ac",
+    "AED 450",
+    "450 inr",
+]
+
+
+@pytest.mark.parametrize("amount", AMOUNTS)
 def test_a_short_quote_on_a_picture_is_read_and_marked(amount):
     """All of it may have been read, or a price in the picture may be missing: so look at it."""
     data = draw_pdf(lambda canvas: picture_page(canvas, [(50, 700, f"Grand total {amount}")]))

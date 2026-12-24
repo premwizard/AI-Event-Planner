@@ -6,10 +6,12 @@ import uuid
 from procrastinate import BaseRetryStrategy, JobContext, RetryDecision, RetryStrategy
 from procrastinate.jobs import Job
 
-from app.jobs.queue import DELETE_FILES, READ_DOCUMENT, queue
+from app.ai.embedding import EmbeddingUnavailable
+from app.jobs.queue import DELETE_FILES, INDEX_DOCUMENT, READ_DOCUMENT, queue
 from app.models.enums import DocumentStatus
 from app.services.document_failures import INTERRUPTED
 from app.services.document_processing import TryLater, process_document, set_state
+from app.services.passages import index_document as index_passages
 
 logger = logging.getLogger("app")
 
@@ -48,6 +50,18 @@ async def read_document(context: JobContext, document_id: str) -> None:
             raise
         # Otherwise the planner would see "reading" for ever.
         await set_state(tools, id, DocumentStatus.FAILED, INTERRUPTED)
+
+
+@queue.task(name=INDEX_DOCUMENT, retry=RETRY, pass_context=True)
+async def index_document(context: JobContext, document_id: str) -> None:
+    tools = context.additional_context["tools"]
+    try:
+        await index_passages(tools.sessions, tools.embedder, uuid.UUID(document_id))
+    except EmbeddingUnavailable:
+        # Tried again, as the download may work later. After the last try keywords have to do,
+        # until app/jobs/reindex.py is run.
+        if context.job.attempts < MAX_TRIES - 1:
+            raise
 
 
 @queue.task(name=DELETE_FILES, retry=RETRY, pass_context=True)

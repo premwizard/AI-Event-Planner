@@ -1,7 +1,7 @@
 // Runs the whole app with sample data. Ctrl+C stops all of it:
 //   npm run demo
-// With --built it runs the production build instead, and with --sample-ai a stand-in reads the
-// uploaded quotes. The browser tests use both. Otherwise AI_MODEL and AI_API_KEY decide.
+// With --built it runs the production build instead, and with --sample-ai stand-ins read the
+// uploaded quotes and answer questions. The browser tests use both. Otherwise AI_MODEL and AI_API_KEY decide.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
 import { PASSWORD, NEW_PLANNER, READY_PLANNER } from "./data.mjs";
@@ -13,7 +13,9 @@ const onWindows = process.platform === "win32";
 const START_LIMIT_MS = 60_000;
 const NEXT = "node_modules/next/dist/bin/next";
 const built = process.argv.includes("--built");
-const readerModule = process.argv.includes("--sample-ai") ? "tests.ai.sample_worker" : "app.jobs.worker";
+const sampleAi = process.argv.includes("--sample-ai");
+const readerModule = sampleAi ? "tests.ai.sample_worker" : "app.jobs.worker";
+const apiModule = sampleAi ? "tests.ai.sample_api" : "app.main";
 const settings = readDemoSettings();
 const children = [];
 let stopping = false;
@@ -91,7 +93,7 @@ try {
 
   const api = run("API", "uv", [
     "run", "--project", backend, "--frozen",
-    "uvicorn", "app.main:create_app", "--factory", "--host", "127.0.0.1", "--port", String(apiPort),
+    "uvicorn", `${apiModule}:create_app`, "--factory", "--host", "127.0.0.1", "--port", String(apiPort),
     // The default loop on Windows does not work with the Postgres driver.
     "--loop", "app.core.event_loop:new_event_loop",
   ], backend);

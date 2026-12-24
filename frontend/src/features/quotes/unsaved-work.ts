@@ -10,6 +10,7 @@ export const workNames = {
   typedBeside: (documentId: string) => `quote-beside:${documentId}`,
   typed: (eventId: string) => `quote-typed:${eventId}`,
   pastedText: (eventId: string) => `quote-text:${eventId}`,
+  documentText: (eventId: string) => `document-text:${eventId}`,
 };
 
 export interface QuoteWork {

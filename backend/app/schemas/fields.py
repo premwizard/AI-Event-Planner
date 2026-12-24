@@ -9,6 +9,8 @@ from typing import Annotated
 from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer, StringConstraints
 from pydantic_core import PydanticCustomError
 
+from app.services.document_reader import clean_text
+
 NAME_LIMIT = 200
 # Far above any real event, and safely inside the database integer column.
 GUEST_LIMIT = 1_000_000
@@ -78,3 +80,12 @@ ChargeValue = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 Rate = Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)]
 # Sent as text so that clients never round it through a floating point number.
 TwoPlaces = Annotated[Decimal, PlainSerializer(lambda value: f"{value:.2f}", return_type=str)]
+
+
+def cleaned(value: object) -> object:
+    """Postgres cannot store or search for some characters, such as a NUL byte."""
+    return clean_text(value).strip() if isinstance(value, str) else value
+
+
+# Goes after the length limits, which then count what is left.
+Cleaned = BeforeValidator(cleaned)

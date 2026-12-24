@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 queue = App(connector=PsycopgConnector())
 
 READ_DOCUMENT = "read_document"
+INDEX_DOCUMENT = "index_document"
 DELETE_FILES = "delete_files"
 
 
@@ -28,11 +29,15 @@ def connector_for(database_url: str) -> PsycopgConnector:
     )
 
 
-async def _enqueue(session: AsyncSession, name: str, lock: str | None = None, **values) -> None:
+async def _enqueue(
+    session: AsyncSession, name: str, lock: str | None = None, priority: int = 0, **values
+) -> None:
     """Adds the job in the caller's transaction, so it exists only if the rows do."""
     await session.flush()
     raw = await (await session.connection()).get_raw_connection()
-    task = queue.configure_task(name, lock=lock, connection=raw.driver_connection)
+    task = queue.configure_task(
+        name, lock=lock, priority=priority, connection=raw.driver_connection
+    )
     await task.defer_async(**values)
 
 
@@ -40,6 +45,12 @@ async def enqueue_reading(session: AsyncSession, document_id: uuid.UUID) -> None
     # The lock keeps two jobs from reading one document at the same time.
     lock = f"document:{document_id}"
     await _enqueue(session, READ_DOCUMENT, lock, document_id=str(document_id))
+
+
+async def enqueue_indexing(session: AsyncSession, document_id: uuid.UUID) -> None:
+    lock = f"index:{document_id}"
+    # After the reading jobs, because a planner waits for those.
+    await _enqueue(session, INDEX_DOCUMENT, lock, priority=-1, document_id=str(document_id))
 
 
 async def enqueue_file_deletion(session: AsyncSession, storage_keys: list[str]) -> None:

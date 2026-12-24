@@ -13,6 +13,9 @@ from app.core.errors import error_response
 
 logger = logging.getLogger("app")
 
+# They write a provider's messages into their logs, and those can quote the question.
+TALKATIVE = ("google_genai", "langchain_google_genai", "langchain_core", "langgraph")
+
 REQUEST_FIELDS = ("request_id", "method", "path", "status", "duration_ms", "error", "stack")
 
 
@@ -30,12 +33,19 @@ class JsonFormatter(logging.Formatter):
 def configure_logging() -> None:
     # The server's own access log prints query strings, which can carry secrets.
     logging.getLogger("uvicorn.access").disabled = True
+    for name in TALKATIVE:
+        # Loggers below take their level from here.
+        logging.getLogger(name).setLevel(logging.CRITICAL + 1)
     if logger.handlers:
         return
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
+
+
+class ReplyBroken(Exception):
+    """Tells the server to drop the connection. It says nothing about the cause, as it is logged."""
 
 
 class RequestContextMiddleware:
@@ -57,7 +67,7 @@ class RequestContextMiddleware:
         # Lets error handlers name the request in their own log lines.
         scope.setdefault("state", {})["request_id"] = request_id
         started = time.perf_counter()
-        status = None
+        status, broken = None, False
 
         async def send_with_id(message: Message) -> None:
             nonlocal status
@@ -70,15 +80,18 @@ class RequestContextMiddleware:
             await self.app(scope, receive, send_with_id)
         except Exception as error:
             log_crash(context, error)
-            # A half-sent reply cannot be replaced; let the server drop the connection.
-            if status is not None:
-                raise
-            response = error_response(500, "internal_error", "Something went wrong")
-            await response(scope, receive, send_with_id)
+            broken = status is not None
+            if not broken:
+                response = error_response(500, "internal_error", "Something went wrong")
+                await response(scope, receive, send_with_id)
         finally:
             duration = round((time.perf_counter() - started) * 1000, 2)
             # No status means the request died before any reply, for example on disconnect.
             logger.info("request", extra=context | {"status": status, "duration_ms": duration})
+        if broken:
+            # A half-sent reply cannot be replaced. Raised outside "except", because the server
+            # would otherwise log the message of the first error too.
+            raise ReplyBroken
 
 
 def log_crash(context: dict, error: Exception) -> None:

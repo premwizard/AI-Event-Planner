@@ -57,9 +57,10 @@ async def open_task(
     return task
 
 
-async def create_task(
+async def add_task(
     session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID, data: TaskCreate
 ) -> EventTask:
+    """Leaves the commit to the caller, who may have more to save with it."""
     event = await open_event(session, workspace_id, event_id)
     task = EventTask(
         workspace_id=workspace_id,
@@ -69,6 +70,13 @@ async def create_task(
         due_date=data.due_date,
     )
     session.add(task)
+    return task
+
+
+async def create_task(
+    session: AsyncSession, workspace_id: uuid.UUID, event_id: uuid.UUID, data: TaskCreate
+) -> EventTask:
+    task = await add_task(session, workspace_id, event_id, data)
     await session.commit()
     return task
 

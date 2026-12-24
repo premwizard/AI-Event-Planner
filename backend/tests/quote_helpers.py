@@ -4,6 +4,7 @@ import uuid
 
 from app.jobs.queue import READ_DOCUMENT
 from app.services.document_processing import Tools, process_document
+from app.services.passages import index_document
 from tests.ai.fake_model import QUOTE_TEXT
 
 
@@ -18,6 +19,15 @@ async def read_with(app, model, document_id, last_try=False) -> None:
     """Does what the worker does, inside the test's own transaction."""
     tools = Tools(app.state.test_sessions, app.state.storage, model)
     await process_document(tools, uuid.UUID(document_id), last_try)
+
+
+async def add_contract(app, client, event_id, text, embedder=None, name="contract.txt") -> str:
+    """A document whose text is read and ready to be searched. Returns its id."""
+    r = await upload(client, event_id, text, name, kind="contract")
+    assert r.status_code == 202, r.text
+    await read_with(app, None, r.json()["id"])
+    await index_document(app.state.test_sessions, embedder, uuid.UUID(r.json()["id"]))
+    return r.json()["id"]
 
 
 def line(amount="1000", category="catering", service="food", **more) -> dict:

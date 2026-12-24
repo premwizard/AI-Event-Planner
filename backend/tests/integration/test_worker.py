@@ -41,7 +41,8 @@ async def look(client, document) -> dict:
 async def job_of(app, document):
     async with app.state.sessions() as session:
         query = "SELECT status, attempts, worker_id FROM procrastinate_jobs "
-        query += "WHERE args->>'document_id' = :id"
+        # Not the job that prepares the document for search, which follows it.
+        query += "WHERE args->>'document_id' = :id AND task_name = 'read_document'"
         return (await session.execute(text(query), {"id": document["id"]})).one_or_none()
 
 
@@ -69,7 +70,8 @@ async def test_a_killed_workers_job_is_done_by_the_next_one(real_planner, app, d
             )
         )
         query = "UPDATE procrastinate_jobs SET status = 'doing', worker_id = :worker "
-        query += "WHERE args->>'document_id' = :id"
+        # Not the job that prepares the document for search, which follows it.
+        query += "WHERE args->>'document_id' = :id AND task_name = 'read_document'"
         await session.execute(text(query), {"worker": gone, "id": document["id"]})
         query = "UPDATE documents SET status = 'reading' WHERE id = :id"
         await session.execute(text(query), {"id": uuid.UUID(document["id"])})
@@ -92,6 +94,8 @@ def start_worker(settings, monkeypatch):
     monkeypatch.setenv("CORS_ORIGINS", "http://allowed.test")
     monkeypatch.setenv("STORAGE_FOLDER", str(settings.storage_folder))
     monkeypatch.setenv("AI_API_KEY", "")
+    # Otherwise it could come from .env, and the worker would download the model.
+    monkeypatch.setenv("EMBEDDING_MODEL", "")
 
     @contextlib.contextmanager
     def start(module="app.jobs.worker"):

@@ -11,8 +11,10 @@ from langchain_core.language_models import BaseChatModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai.embedding import Embedder
 from app.ai.models import AIError
 from app.ai.quote_extraction import extract_quote
+from app.jobs.queue import enqueue_indexing
 from app.models.document import Document, DocumentPage
 from app.models.enums import DocumentKind, DocumentStatus
 from app.models.event import Event
@@ -42,6 +44,7 @@ class Tools:
     sessions: async_sessionmaker[AsyncSession]
     storage: FolderStorage
     model: BaseChatModel | None
+    embedder: Embedder | None = None
 
 
 async def _unfinished(session: AsyncSession, document_id: uuid.UUID) -> Document | None:
@@ -138,6 +141,8 @@ async def _read_text(tools: Tools, document: Document) -> list[PageText] | None:
             )
             for page in pages
         )
+        # With the pages, so that a quote the AI could not read can still be searched.
+        await enqueue_indexing(session, document.id)
         await session.commit()
     return pages
 

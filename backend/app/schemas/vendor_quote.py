@@ -106,7 +106,7 @@ class Selection(BaseModel):
     selected: StrictBool
 
 
-class SourceOut(BaseModel):
+class QuoteSourceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     page: int
@@ -122,7 +122,7 @@ class VendorQuoteItemOut(BaseModel):
     service: Service | None
     description: str
     amount: TwoPlaces | None
-    source: SourceOut | None
+    source: QuoteSourceOut | None
 
 
 class ProblemOut(BaseModel):
@@ -170,7 +170,7 @@ class VendorQuoteOut(VendorQuoteSummary):
     terms: str
     notes: str
     items: list[VendorQuoteItemOut]
-    sources: dict[str, SourceOut]
+    sources: dict[str, QuoteSourceOut]
     problems: list[ProblemOut]
     # Lines and tax minus the stated total. Not zero means that they do not add up.
     difference: TwoPlaces | None

@@ -61,3 +61,25 @@ def find_overlap(quotes: list[VendorQuote], category: Category) -> Overlap:
         paid_twice=[service for service in order if service in twice],
         may_overlap=[service for service in order if service in maybe - twice],
     )
+
+
+def overlap_of(quote: VendorQuote, chosen: list[VendorQuote]) -> Overlap:
+    """The comparison's warnings for every category of this quote, in one list each."""
+    categories = {item.category for item in quote.items}
+    found = [find_overlap(chosen, category) for category in categories]
+    twice = {service for overlap in found for service in overlap.paid_twice}
+    maybe = {service for overlap in found for service in overlap.may_overlap}
+    return Overlap(
+        paid_twice=[service for service in Service if service in twice],
+        may_overlap=[service for service in Service if service in maybe],
+    )
+
+
+def paid_twice_with(quote: VendorQuote, chosen: list[VendorQuote]) -> list[Service]:
+    """What this quote and another chosen vendor both charge for. The quote itself may be
+    chosen or not. What two other vendors share has nothing to do with it."""
+    others = [other for other in chosen if other.id != quote.id]
+    twice = {
+        service for other in others for service in overlap_of(quote, [quote, other]).paid_twice
+    }
+    return [service for service in Service if service in twice]

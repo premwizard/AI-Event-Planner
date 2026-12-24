@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
 import { failureText } from "@/lib/api-error";
 
 interface RemoveButtonProps {
   /** Says what goes, when other things on the page can be removed too. */
-  label?: string;
+  label?: ReactNode;
   title: string;
   description: string;
   pending: boolean;

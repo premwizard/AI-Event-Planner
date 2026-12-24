@@ -226,7 +226,7 @@ describe("sending a file", () => {
 
   it.each([
     ["old_encoding", "This text file is in an older format. Copy its text and paste it instead."],
-    ["too_much_text", "There is too much text here. Keep only the part with the quote."],
+    ["too_much_text", "There is too much text here. Keep only the part you need."],
   ])("says what to do after %s, and keeps the pasted words", async (code, message) => {
     // A new error each time, as each reply makes one.
     add(() => refusing(new ApiError(422, code, message))());

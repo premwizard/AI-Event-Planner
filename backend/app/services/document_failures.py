@@ -17,7 +17,7 @@ MESSAGES = TEXT_MESSAGES | {
     AI_UNREADABLE: "The AI could not make sense of this quote. Try again, or type it in.",
     AI_TOO_LONG: "This is too long to read as one quote. Upload only the pages with the prices.",
     FILE_MISSING: "The stored file is missing. Upload it again.",
-    INTERRUPTED: "Reading this stopped several times. Try again, or type the quote in.",
+    INTERRUPTED: "Reading this stopped several times. Try again, or type it in.",
 }
 
 # Shown while the document is still waiting for another try.

@@ -8,6 +8,7 @@ import { Notice } from "@/components/notice";
 import { TextLink } from "@/components/text-link";
 import { LEAVES_PAGE } from "@/features/settings/use-leave-warning";
 import {
+  canReadAgain,
   isBeingRead,
   isGone,
   useDeleteDocument,
@@ -26,12 +27,6 @@ import { RemoveButton } from "./remove-button";
 import { ReviewLayout } from "./review-layout";
 import { returnedWork } from "./left-work";
 import { loadQuoteWork, workNames } from "./unsaved-work";
-
-/** Reading the same file again cannot help these. */
-const FILE_FAULTS = [
-  "empty", "unsupported_type", "old_encoding", "too_large", "too_many_pages", "too_much_text", "too_slow",
-  "too_complex", "encrypted", "damaged", "image_only", "ai_too_long", "file_missing",
-];
 
 /** What happens between sending a file and checking its quote. */
 export function DocumentScreen({ eventId, documentId }: { eventId: string; documentId: string }) {
@@ -100,7 +95,7 @@ function FailedDocument({ eventId, document }: { eventId: string; document: Docu
   const retry = useRetryDocument(document.id);
   const remove = useDeleteDocument(document.id);
   const readable = Boolean(pages?.length);
-  const canRetry = !FILE_FAULTS.includes(document.failure?.code ?? "");
+  const canRetry = canReadAgain(document);
 
   useEffect(() => {
     if (!moved.current) return;

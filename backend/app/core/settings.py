@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     # Documents read at the same time by one worker.
     worker_jobs: int = Field(2, ge=1)
 
+    # Finds passages by meaning. Empty means that search uses keywords only.
+    embedding_model: str = ""
+    # The model is downloaded here once. The API and the worker need the same folder.
+    embedding_folder: Path = Path.home() / ".event-planner" / "models"
+    questions_per_hour: int = Field(30, ge=1)
+    # Answers that one API process writes at the same time.
+    answers_at_once: int = Field(20, ge=1)
+    answer_timeout_seconds: float = Field(120, gt=0)
+
     @field_validator("database_url")
     @classmethod
     def use_async_driver(cls, url: str) -> str:
@@ -46,7 +55,7 @@ class Settings(BaseSettings):
             return url.replace("postgresql://", "postgresql+psycopg://", 1)
         return url
 
-    @field_validator("storage_folder")
+    @field_validator("storage_folder", "embedding_folder")
     @classmethod
     def use_a_full_path(cls, folder: Path) -> Path:
         if folder.parts[:1] == ("~",):

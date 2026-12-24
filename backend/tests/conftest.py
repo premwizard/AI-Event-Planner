@@ -16,7 +16,7 @@ from sqlalchemy import delete
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.database import create_engine, create_session_factory, get_session
+from app.core.database import create_engine, create_session_factory, get_session, get_sessions
 from app.core.event_loop import new_event_loop
 from app.core.settings import Settings
 from app.main import create_app
@@ -139,6 +139,7 @@ def app(settings, session_factory):
             yield session
 
     application.dependency_overrides[get_session] = test_session
+    application.dependency_overrides[get_sessions] = lambda: session_factory
     # For signing in test users where the requests will look for them.
     application.state.test_sessions = session_factory
     return application

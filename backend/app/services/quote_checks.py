@@ -8,7 +8,7 @@ from math import floor
 
 from app.models.enums import Category, QuoteStatus, TaxIncluded
 from app.models.vendor_quote import VendorQuote
-from app.services.quote_currency import DOLLARS
+from app.services.quote_currency_lists import DOLLARS
 
 ZERO = Decimal("0.00")
 
@@ -73,7 +73,9 @@ def currency_unclear(quote: VendorQuote, currency: str) -> bool:
     source = quote.sources.get("currency")
     if quote.currency is not None or source is None:
         return False
-    return not (currency in DOLLARS and source.get("only_dollar"))
+    # Quotes that were read earlier have "only_dollar" instead of the list.
+    allowed = DOLLARS if source.get("only_dollar") else source.get("may_be", ())
+    return currency not in allowed
 
 
 def currency_problem(quote: VendorQuote, currency: str) -> str | None:

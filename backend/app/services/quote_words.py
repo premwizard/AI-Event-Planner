@@ -64,8 +64,7 @@ def _whole_line(text: str, match: re.Match) -> bool:
     return not around.strip()
 
 
-def find_words(words: str, claimed_page: int, pages: list[PageText]) -> tuple[int, str] | None:
-    """The page and its exact text, whatever the spacing. None when no page says it."""
+def _find(words: str, claimed_page: int, pages: list[PageText]) -> tuple[PageText, re.Match] | None:
     parts = words[:LONGEST_WORDS].split()
     if not parts:
         return None
@@ -82,9 +81,24 @@ def find_words(words: str, claimed_page: int, pages: list[PageText]) -> tuple[in
         ]
         if whole:
             # A line of its own first: "Total 400.00" can also stand in "Sub Total 400.00".
-            best = next((match for match in whole if _whole_line(text, match)), whole[0])
-            return page.number, best.group()
+            return page, next((match for match in whole if _whole_line(text, match)), whole[0])
     return None
+
+
+def find_words(words: str, claimed_page: int, pages: list[PageText]) -> tuple[int, str] | None:
+    """The page and its exact text, whatever the spacing. None when no page says it."""
+    place = _find(words, claimed_page, pages)
+    return place and (place[0].number, place[1].group())
+
+
+def find_lines(words: str, claimed_page: int, pages: list[PageText]) -> set[tuple[int, int]]:
+    """The page and number of every line that these words stand on."""
+    place = _find(words, claimed_page, pages)
+    if place is None:
+        return set()
+    page, match = place
+    first, last = (page.text.count("\n", 0, end) for end in match.span())
+    return {(page.number, line) for line in range(first, last + 1)}
 
 
 def read_date(value: str) -> date | None:

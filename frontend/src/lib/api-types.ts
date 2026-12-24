@@ -545,10 +545,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events/{event_id}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search */
+        get: operations["search_events__event_id__search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events/{event_id}/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read */
+        get: operations["read_events__event_id__assistant_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events/{event_id}/assistant/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask */
+        post: operations["ask_events__event_id__assistant_questions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/proposals/{proposal_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve */
+        post: operations["approve_proposals__proposal_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/proposals/{proposal_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject */
+        post: operations["reject_proposals__proposal_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ApprovalIn
+         * @description What the planner saw and maybe edited. Exactly this is saved.
+         */
+        ApprovalIn: {
+            /** Content */
+            content: components["schemas"]["TaskContent"] | components["schemas"]["MessageContent"] | components["schemas"]["QuoteContent"];
+            /** Quote Version */
+            quote_version?: number | null;
+        };
+        /** AssistantOut */
+        AssistantOut: {
+            /** Ready */
+            ready: boolean;
+            /** Documents */
+            documents: number;
+            /** Runs */
+            runs: components["schemas"]["RunOut"][];
+        };
         /**
          * Basis
          * @description Where a line amount came from.
@@ -633,7 +737,7 @@ export interface components {
             items: components["schemas"]["VendorQuoteItemOut"][];
             /** Sources */
             sources: {
-                [key: string]: components["schemas"]["SourceOut"];
+                [key: string]: components["schemas"]["QuoteSourceOut"];
             };
             /** Problems */
             problems: components["schemas"]["ProblemOut"][];
@@ -1010,6 +1114,13 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** MessageContent */
+        MessageContent: {
+            /** Recipient */
+            recipient: string;
+            /** Body */
+            body: string;
+        };
         /** NextTask */
         NextTask: {
             /**
@@ -1283,6 +1394,45 @@ export interface components {
             /** Blocking */
             blocking: boolean;
         };
+        /**
+         * ProposalKind
+         * @enum {string}
+         */
+        ProposalKind: "add_task" | "message_draft" | "select_quote";
+        /** ProposalOut */
+        ProposalOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ProposalKind"];
+            /** Content */
+            content: components["schemas"]["TaskContent"] | components["schemas"]["MessageContent"] | components["schemas"]["QuoteContent"];
+            /** Quote Version */
+            quote_version: number | null;
+            status: components["schemas"]["ProposalStatus"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /**
+         * ProposalStatus
+         * @enum {string}
+         */
+        ProposalStatus: "pending" | "approved" | "rejected" | "expired";
+        /** QuestionIn */
+        QuestionIn: {
+            /** Question */
+            question: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+        };
         /** QuoteComparison */
         QuoteComparison: {
             category: components["schemas"]["Category"];
@@ -1304,6 +1454,25 @@ export interface components {
             may_overlap: components["schemas"]["Service"][];
             /** Drafts */
             drafts: number;
+        };
+        /**
+         * QuoteContent
+         * @description Filled in from the database, never by the model.
+         */
+        QuoteContent: {
+            /**
+             * Quote Id
+             * Format: uuid
+             */
+            quote_id: string;
+            /** Vendor Name */
+            vendor_name: string;
+            /** Total */
+            total: string;
+            /** Currency */
+            currency: string;
+            /** Paid Twice */
+            paid_twice: components["schemas"]["Service"][];
         };
         /**
          * QuoteSnapshot
@@ -1345,11 +1514,61 @@ export interface components {
             /** Similar Events */
             similar_events: components["schemas"]["SimilarEventOut"][];
         };
+        /** QuoteSourceOut */
+        QuoteSourceOut: {
+            /** Page */
+            page: number;
+            /** Words */
+            words: string;
+            /** Verified */
+            verified: boolean;
+        };
         /**
          * QuoteStatus
          * @enum {string}
          */
         QuoteStatus: "draft" | "confirmed";
+        /** RunFailure */
+        RunFailure: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** RunOut */
+        RunOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string | null;
+            status: components["schemas"]["RunStatus"];
+            failure: components["schemas"]["RunFailure"] | null;
+            /** Sources */
+            sources: components["schemas"]["SourceOut"][];
+            /** Proposals */
+            proposals: components["schemas"]["ProposalOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * RunStatus
+         * @description One question to the assistant. A waiting run has proposals that are not decided yet.
+         * @enum {string}
+         */
+        RunStatus: "running" | "waiting" | "done" | "failed";
+        /** SearchOut */
+        SearchOut: {
+            /** Passages */
+            passages: components["schemas"]["SourceOut"][];
+        };
         /** Selection */
         Selection: {
             /** Selected */
@@ -1403,14 +1622,24 @@ export interface components {
              */
             event_date: string;
         };
-        /** SourceOut */
+        /**
+         * SourceOut
+         * @description A passage of a document, and where it is.
+         */
         SourceOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Filename */
+            filename: string;
             /** Page */
             page: number;
-            /** Words */
-            words: string;
-            /** Verified */
-            verified: boolean;
+            /** Heading */
+            heading: string | null;
+            /** Quote */
+            quote: string;
         };
         /**
          * Stage
@@ -1429,6 +1658,13 @@ export interface components {
             event: components["schemas"]["EventDetail"];
             /** Unfinished Tasks */
             unfinished_tasks: number;
+        };
+        /** TaskContent */
+        TaskContent: {
+            /** Title */
+            title: string;
+            /** Due Date */
+            due_date: string | null;
         };
         /** TaskCreate */
         TaskCreate: {
@@ -1605,7 +1841,7 @@ export interface components {
             description: string;
             /** Amount */
             amount: string | null;
-            source: components["schemas"]["SourceOut"] | null;
+            source: components["schemas"]["QuoteSourceOut"] | null;
         };
         /** VendorQuoteOut */
         VendorQuoteOut: {
@@ -1654,7 +1890,7 @@ export interface components {
             items: components["schemas"]["VendorQuoteItemOut"][];
             /** Sources */
             sources: {
-                [key: string]: components["schemas"]["SourceOut"];
+                [key: string]: components["schemas"]["QuoteSourceOut"];
             };
             /** Problems */
             problems: components["schemas"]["ProblemOut"][];
@@ -3174,6 +3410,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChosenQuoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_events__event_id__search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_events__event_id__assistant_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_events__event_id__assistant_questions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_proposals__proposal_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_proposals__proposal_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
                 };
             };
             /** @description Validation Error */

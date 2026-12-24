@@ -5,9 +5,11 @@ import { Button } from "@/components/button";
 import { LoadingLines } from "@/components/loading-lines";
 import { Notice } from "@/components/notice";
 import { TextLink } from "@/components/text-link";
+import { AssistantBeside } from "@/features/assistant/assistant-beside";
 import { TaskSection } from "@/features/tasks/task-section";
 import { APP_NAME } from "@/lib/app-name";
 import { ApiError, messageFor } from "@/lib/api-error";
+import { classNames } from "@/lib/class-names";
 import { HOME_PATH } from "@/lib/return-path";
 import { isRedirecting } from "@/lib/query";
 import { useToday } from "@/lib/use-today";
@@ -49,7 +51,24 @@ export function EventWorkspace({ eventId }: { eventId: string }) {
   return <div className="py-s7"><LoadingLines label="Loading the event" rows={6} /></div>;
 }
 
+/** The assistant stays open while the work beside it changes to a form and back. */
 function LoadedEvent({ event }: { event: EventRecord }) {
+  const closed = event.stage === "completed" || event.stage === "cancelled";
+  return (
+    <AssistantBeside eventId={event.id} closed={closed}>
+      {(beside) => <EventView event={event} closed={closed} beside={beside} />}
+    </AssistantBeside>
+  );
+}
+
+interface EventViewProps {
+  event: EventRecord;
+  closed: boolean;
+  /** The assistant takes part of the width. */
+  beside: boolean;
+}
+
+function EventView({ event, closed, beside }: EventViewProps) {
   const today = useToday();
   const price = usePriceQuery(event.id);
   const [completing, stopCompleting] = useCompleting();
@@ -57,7 +76,6 @@ function LoadedEvent({ event }: { event: EventRecord }) {
   const heading = useRef<HTMLHeadingElement>(null);
 
   const completed = event.stage === "completed";
-  const closed = completed || event.stage === "cancelled";
   const canComplete = !closed && today !== null && event.event_date <= today;
 
   useEffect(() => {
@@ -122,7 +140,12 @@ function LoadedEvent({ event }: { event: EventRecord }) {
           completeIsMain={price.data?.complete === true}
         />
       )}
-      <div className="mt-6 grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-x-16 gap-y-s6 max-aside:gap-x-10 max-review:grid-cols-[minmax(0,1fr)]">
+      <div
+        className={classNames(
+          "mt-6 grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-y-s6 max-review:grid-cols-[minmax(0,1fr)]",
+          beside ? "gap-x-10 max-[1240px]:grid-cols-[minmax(0,1fr)]" : "gap-x-16 max-aside:gap-x-10",
+        )}
+      >
         {completed ? (
           <FinalLedger
             event={event}

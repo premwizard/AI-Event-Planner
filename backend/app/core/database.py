@@ -65,6 +65,11 @@ def create_session_factory(
     )
 
 
+def get_sessions(request: Request) -> async_sessionmaker[AsyncSession]:
+    """For work that opens a session only when it needs one, such as beside a slow model."""
+    return request.app.state.sessions
+
+
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     """One session per request. Services commit; anything uncommitted is rolled back."""
     async with request.app.state.sessions() as session:

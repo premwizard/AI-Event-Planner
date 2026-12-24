@@ -5,8 +5,8 @@ All commands run in `backend/`.
 ## Tools
 
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the dependencies
-- Postgres 15 or later running locally; 18 is recommended, and Phase 4 (search) will need its
-  pgvector extension
+- Postgres 15 or later running locally; 18 is recommended
+- its [pgvector](#pgvector) extension, for searching documents
 
 On Windows, add Postgres's `bin` folder to `PATH` so that `createdb` and `psql` are found, and name
 the user in the database addresses: `postgresql+psycopg://postgres:<password>@localhost/event_planner`.
@@ -46,6 +46,35 @@ TEST_DATABASE_URL=postgresql+psycopg://localhost:5433/event_planner_test
 
 The demo and the load test have their own settings, `DEMO_DATABASE_URL` (see the
 [web app](../frontend/README.md#demo)) and `LOAD_DATABASE_URL` (see [Testing](testing.md#settings)).
+
+## pgvector
+
+Without this extension `uv run alembic upgrade head` changes nothing and says that it is missing.
+
+**Mac with Homebrew.** For postgresql@18 and @19:
+
+```sh
+brew install pgvector
+```
+
+**Windows.** Install Visual Studio with its C++ tools, open "x64 Native Tools Command Prompt" as
+administrator, and build it as in
+[pgvector's instructions](https://github.com/pgvector/pgvector#windows):
+
+```bat
+set "PGROOT=C:\Program Files\PostgreSQL\18"
+cd %TEMP%
+git clone --branch v1.0.0 https://github.com/pgvector/pgvector.git
+cd pgvector
+nmake /F Makefile.win
+nmake /F Makefile.win install
+```
+
+Or run Postgres with pgvector in Docker, with the image `pgvector/pgvector:pg18`.
+
+The migration switches the extension on in each database, which only a Postgres superuser may do.
+With Homebrew that is your own user, on Windows and in Docker it is `postgres`. For another user,
+run this once in each database as a superuser: `CREATE EXTENSION vector`.
 
 ## Databases
 
@@ -87,6 +116,11 @@ API does not start if a required value is missing, and the error names the setti
 | `AI_API_KEY` | no | Key for that provider. Without it quotes are typed in by hand |
 | `AI_TIMEOUT_SECONDS` | no | Longest wait for one answer, default 90 |
 | `WORKER_JOBS` | no | Documents one worker reads at the same time, default 2 |
+| `EMBEDDING_MODEL` | no | Model that finds passages by meaning, as in `.env.example`. It runs on your computer. Without it search uses keywords only |
+| `EMBEDDING_FOLDER` | no | Where that model is kept, default `~/.event-planner/models`. A full path, or one starting with `~/` |
+| `QUESTIONS_PER_HOUR` | no | Questions to the assistant for one workspace in a clock hour, default 30 |
+| `ANSWERS_AT_ONCE` | no | Answers one API process writes at the same time, default 20 |
+| `ANSWER_TIMEOUT_SECONDS` | no | Longest time for one answer, default 120 |
 
 ## Accounts
 
@@ -170,6 +204,32 @@ minute.
 
 The free tier allows a limited number of requests. When it runs out, the worker waits and tries again
 several times, and the planner can type the quote in at any time.
+
+## Search by meaning
+
+With `EMBEDDING_MODEL` set, the worker downloads that model once (about 250 MB) into `EMBEDDING_FOLDER`,
+when it prepares its first document. Until then, and without the setting, search uses keywords only.
+The API never downloads it.
+
+**Memory.** Each API process and each worker that uses the model needs 0.7 to 1.1 GB for it. After ten idle
+minutes it is dropped and most of that is given back; about 0.1 GB more than before stays in use.
+
+After setting or changing `EMBEDDING_MODEL`, and once for documents from before search existed, restart the
+API and the worker and run this. It queues the documents that need it, in all workspaces:
+
+```sh
+uv run python -m app.jobs.reindex
+```
+
+## Assistant
+
+It uses the same `AI_MODEL` and `AI_API_KEY` as reading quotes; restart the API after setting them. Each answer
+needs several requests of the free tier. Without a key, search still works.
+
+**Stopping the API.** It waits for open answers, up to `ANSWER_TIMEOUT_SECONDS`. To stop sooner, start it with
+`--timeout-graceful-shutdown 5`: answers that are not finished by then are saved as stopped.
+
+Each API process opens up to two more database connections, only while an answer is saved or continued.
 
 ## More than one process
 

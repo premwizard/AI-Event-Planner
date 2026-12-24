@@ -1,22 +1,31 @@
 from contextlib import asynccontextmanager
+from dataclasses import replace
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.ai.assistant_answer import AssistantParts
+from app.ai.embedding import build_embedder
+from app.ai.models import build_model
+from app.core.answer_stream import RunningAnswers
 from app.core.auth import LoginRequired, handle_login_required
 from app.core.body_limit import MULTIPART_OVERHEAD, BodyLimitMiddleware
+from app.core.checkpoints import open_checkpoints
 from app.core.database import create_engine, create_session_factory
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.settings import Settings, get_settings
 from app.routers import (
     accounts,
+    assistant,
     documents,
     events,
     health,
     overview,
     past_events,
     pricing,
+    proposals,
+    search,
     tasks,
     vendor_quotes,
     workspaces,
@@ -34,8 +43,15 @@ BODY_LIMITS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
-    await app.state.engine.dispose()
+    state = app.state
+    async with open_checkpoints(state.settings) as checkpointer:
+        # A stand-in from a test or the demo may bring its own.
+        if state.assistant.checkpointer is None:
+            state.assistant = replace(state.assistant, checkpointer=checkpointer)
+        yield
+        # First, because the answers save their end in the database.
+        await state.answers.stop()
+    await state.engine.dispose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -48,6 +64,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = create_session_factory(app.state.engine, settings)
 
     app.state.storage = FolderStorage(settings.storage_folder)
+    # The worker downloads the model. Until then search uses keywords.
+    app.state.embedder = build_embedder(settings, may_download=False)
+    app.state.assistant = AssistantParts(
+        build_model(settings, settings.answer_timeout_seconds),
+        timeout_seconds=settings.answer_timeout_seconds,
+    )
+    app.state.answers = RunningAnswers(settings.answers_at_once)
 
     register_error_handlers(app)
     app.add_exception_handler(LoginRequired, handle_login_required)
@@ -74,4 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pricing.router)
     app.include_router(documents.router)
     app.include_router(vendor_quotes.router)
+    app.include_router(search.router)
+    app.include_router(assistant.router)
+    app.include_router(proposals.router)
     return app

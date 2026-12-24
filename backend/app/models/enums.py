@@ -56,6 +56,28 @@ class QuoteStatus(StrEnum):
     CONFIRMED = "confirmed"
 
 
+class RunStatus(StrEnum):
+    """One question to the assistant. A waiting run has proposals that are not decided yet."""
+
+    RUNNING = "running"
+    WAITING = "waiting"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class ProposalKind(StrEnum):
+    ADD_TASK = "add_task"
+    MESSAGE_DRAFT = "message_draft"
+    SELECT_QUOTE = "select_quote"
+
+
+class ProposalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+
+
 class TaxIncluded(StrEnum):
     """Whether the lines of a vendor quote already contain the vendor's tax."""
 

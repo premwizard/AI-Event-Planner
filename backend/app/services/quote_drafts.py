@@ -10,10 +10,18 @@ from app.schemas.fields import FIRST_YEAR, LAST_YEAR
 from app.services.document_reader import clean_text
 from app.services.document_text import PageText
 from app.services.pricing import money
-from app.services.quote_currency import DOLLAR, document_currency, read_currency, says_currency
+from app.services.quote_currency import (
+    currencies_named,
+    document_currency,
+    has_mark,
+    only_one,
+    read_currency,
+    says_currency,
+)
 from app.services.quote_numbers import read_amount, says_amount, says_percent
 from app.services.quote_tax import says_tax
 from app.services.quote_words import (
+    find_lines,
     find_words,
     read_date,
     says_date,
@@ -116,29 +124,65 @@ def _tax(
     return included, amount
 
 
-def _currency(draft: _Draft, reading: QuoteReading) -> str | None:
-    """The document's own marks decide. The model only settles which of several is meant.
+def _currency(
+    draft: _Draft, claim: Found | None, total: Found | None, items: list[FoundItem]
+) -> str | None:
+    """The document's marks decide. The model can raise a question or narrow a shared sign.
 
-    An unclear currency is None with a source: a question that stays until the planner answers.
+    `total` and `items` are only the claims whose amounts are backed. An unclear currency is
+    None with a source: a question that stays until the planner answers. When only a shared
+    sign is known, "may_be" lists its currencies, and the workspace's own needs no question.
     """
-    claim, claimed = reading.currency, None
-    if claim and claim.value.strip():
-        claimed = read_currency(claim.value)
+    if claim and not claim.value.strip():
+        claim = None
+    named = currencies_named(claim.value) if claim else None
+    claimed = read_currency(claim.value) if claim else None
+    if claim:
         draft.keep("currency", claim, lambda words: claimed and says_currency(words, claimed))
     seen = document_currency(draft.pages)
     if seen is None:
+        if named and not claimed:
+            draft.sources["currency"]["may_be"] = sorted(named)
         return claimed
-    verified = claimed in seen.marks and draft.sources["currency"]["verified"]
-    if verified and seen.code in (None, claimed):
-        return claimed
-    draft.sources["currency"] = {
-        "page": seen.page,
-        "words": seen.words,
-        "verified": seen.code is not None,
-        # A bare "$" is no question for a workspace that uses dollars itself.
-        "only_dollar": seen.marks == {DOLLAR},
-    }
-    return seen.code
+
+    backed = claimed is not None and draft.sources["currency"]["verified"]
+    if not seen.codes:
+        # Marks that do not fit together.
+        settled = backed and _settles(draft, claim, claimed, total, items)
+        fits = named if settled else frozenset()
+    elif named is not None:
+        fits = seen.codes & named
+    elif claim and len(seen.codes) > 1:
+        # The model names something that is not understood, so it may not be the workspace's.
+        fits = frozenset()
+    else:
+        fits = seen.codes
+    code = only_one(fits)
+    if code is None or not backed:
+        source = {"page": seen.page, "words": seen.words, "verified": code is not None}
+        draft.sources["currency"] = source | ({"may_be": sorted(fits)} if len(fits) > 1 else {})
+    return code
+
+
+def _settles(
+    draft: _Draft, claim: Found, claimed: str, total: Found | None, items: list[FoundItem]
+) -> bool:
+    """Whether the claim is from the total's line, or from an item's when that has no mark."""
+
+    def lines_of(fact: Found | FoundItem) -> set[tuple[int, int]]:
+        return find_lines(fact.words, fact.page, draft.pages)
+
+    texts = {page.number: page.text.split("\n") for page in draft.pages}
+    allowed = lines_of(total) if total else set()
+    whole = "\n".join(texts[page][line] for page, line in sorted(allowed))
+    if has_mark(whole):
+        # A second currency on that line leaves it open which one the amount is in.
+        if not says_currency(whole, claimed):
+            return False
+    else:
+        allowed = set().union(*map(lines_of, items))
+    lines = lines_of(claim)
+    return bool(lines) and lines <= allowed
 
 
 def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]) -> VendorQuote:
@@ -147,6 +191,12 @@ def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]
     lines = sum((item.amount for item in items if item.amount is not None), Decimal(0))
     total = draft.amount("total", reading.total)
     included, tax_amount = _tax(draft, reading, lines, total)
+    backed_total = reading.total if draft.sources.get("total", {}).get("verified") else None
+    backed_items = [
+        claim
+        for claim, line in zip(reading.items, items, strict=False)
+        if line.amount is not None and line.source["verified"]
+    ]
 
     expires_on = read_date(reading.expires_on.value) if reading.expires_on else None
     if expires_on and not FIRST_YEAR <= expires_on.year <= LAST_YEAR:
@@ -173,7 +223,7 @@ def draft_quote(reading: QuoteReading, document: Document, pages: list[PageText]
         tax_amount=tax_amount,
         deposit=draft.deposit(reading.deposit, total),
         expires_on=expires_on,
-        currency=_currency(draft, reading),
+        currency=_currency(draft, reading.currency, backed_total, backed_items),
         terms="\n".join(terms),
         notes="",
         sources=draft.sources,
